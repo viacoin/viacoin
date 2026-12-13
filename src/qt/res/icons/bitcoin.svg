@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.1"
+     xmlns="http://www.w3.org/2000/svg"
+     x="0px" y="0px" width="1024px" height="1024px"
+     viewBox="0 0 1024 1024" xml:space="preserve">
+
+  <defs>
+    <filter id="dropShadowAlpha">
+      <feColorMatrix result="matrixOut" in="SourceAlpha" type="saturate" values="0.1"/>
+      <feGaussianBlur in="matrixOut" result="blur-out" stdDeviation="12"/>
+      <feColorMatrix in="blur-out" result="color-out" type="matrix"
+        values="0 0 0 0   0
+                0 0 0 0   0
+                0 0 0 0   0
+                0 0 0 0.35 0"/>
+      <feBlend in="SourceGraphic" in2="color-out" mode="normal"/>
+    </filter>
+  </defs>
+
+  <!-- Flat black circle coin with drop shadow, transparent background -->
+  <circle cx="512" cy="512" r="480" fill="black" filter="url(#dropShadowAlpha)"/>
+
+  <!-- VIA symbol in white, original paths preserved exactly -->
+  <path d="M786.979 426.611L808.75 357.838H696.82L730.158 247.131H659.358L585.378 480.847H438.607L364.592 247.131H293.792L327.13 357.838H215.234L237.005 426.611H347.853L364.173 480.847H254.164L275.935 549.62H384.86L453.249 776.871H570.666L639.055 549.62H747.98L769.751 480.847H659.742L676.062 426.611H786.979ZM511.992 712.746L460.378 549.655H563.642L512.027 712.746H511.992Z" fill="white"/>
+
+</svg>
