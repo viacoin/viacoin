@@ -2405,6 +2405,19 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex& block_index, const Ch
     return GetBlockScriptFlags(block_index, chainman.GetConsensus(), &chainman.m_versionbitscache);
 }
 
+static bool ContextualCheckAuxPowHeader(const CBlockHeader& block, BlockValidationState& state, const Consensus::Params& consensus_params, int height)
+{
+    if (!block.auxpow) {
+        return true;
+    }
+    if (height < consensus_params.nAuxPowStartHeight) {
+        return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "time-too-new", "premature auxpow block");
+    }
+    if (!CheckAuxPowValidity(block, consensus_params)) {
+        return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-auxpow", "invalid auxpow block");
+    }
+    return true;
+}
 
 namespace validation_tests {
 unsigned int GetBlockScriptFlagsForTest(const CBlockIndex& block_index, const ChainstateManager& chainman)
@@ -2432,6 +2445,10 @@ unsigned int GetLockTimeFlagsForTest(const CBlockIndex* pindexPrev, const Consen
     return GetLockTimeFlags(pindexPrev, params, versionbitscache);
 }
 
+bool ContextualCheckAuxPowHeaderForTest(const CBlockHeader& block, BlockValidationState& state, const Consensus::Params& consensus_params, int height)
+{
+    return ContextualCheckAuxPowHeader(block, state, consensus_params, height);
+}
 }
 
 
@@ -4260,6 +4277,9 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
 
     // Check proof of work
     const Consensus::Params& consensusParams = chainman.GetConsensus();
+    if (!ContextualCheckAuxPowHeader(block, state, consensusParams, nHeight)) {
+        return false;
+    }
     if (block.nBits != GetNextWorkRequired(pindexPrev, &block, consensusParams))
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-diffbits", "incorrect proof of work");
 
