@@ -9,10 +9,71 @@
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
 #include <util/chaintype.h>
+#include <validation.h>
 
 #include <boost/test/unit_test.hpp>
 
 BOOST_FIXTURE_TEST_SUITE(pow_tests, BasicTestingSetup)
+
+BOOST_AUTO_TEST_CASE(viacoin_mainnet_subsidy_schedule_red)
+{
+    const auto chainParams = CreateChainParams(*m_node.args, ChainType::MAIN);
+
+    struct {
+        int height;
+        CAmount subsidy;
+    } subsidyinfo[] = {
+        {0, 0 * COIN},
+        {1, 10000000 * COIN},
+        {2, 0 * COIN},
+        {10001, 0 * COIN},
+        {10002, 10 * COIN},
+        {20801, 10 * COIN},
+        {20802, 7 * COIN},
+        {31601, 7 * COIN},
+        {31602, 6 * COIN},
+        {42401, 6 * COIN},
+        {42402, 5 * COIN},
+        {500000, 5 * COIN},
+        {1971000, 5 * COIN},
+        {1971001, 250000000},
+        {2627999, 250000000},
+        {2628000, 125000000},
+        {3284999, 125000000},
+        {3285000, 62500000},
+        {3941999, 62500000},
+        {3942000, 31250000},
+        {4598999, 31250000},
+        {4599000, 15625000},
+        {5255999, 15625000},
+        {5256000, 7812500},
+    };
+
+    for (const auto& s : subsidyinfo) {
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(s.height, chainParams->GetConsensus()), s.subsidy);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(viacoin_mainnet_subsidy_limit_red)
+{
+    const auto chainParams = CreateChainParams(*m_node.args, ChainType::MAIN);
+    CAmount nSum = 0;
+    CAmount max_subsidy = 0;
+    for (int nHeight = 0; nHeight < 1971000; nHeight += 1000) {
+        const CAmount nSubsidy = GetBlockSubsidy(nHeight, chainParams->GetConsensus());
+        max_subsidy = std::max(max_subsidy, nSubsidy);
+        nSum += nSubsidy * 1000;
+        BOOST_REQUIRE(MoneyRange(nSum));
+    }
+    BOOST_CHECK_EQUAL(max_subsidy, 10 * COIN);
+    BOOST_CHECK_EQUAL(nSum, CAmount{988300000000000ULL});
+}
+
+BOOST_AUTO_TEST_CASE(viacoin_mainnet_halving_interval_red)
+{
+    const auto chainParams = CreateChainParams(*m_node.args, ChainType::MAIN);
+    BOOST_CHECK_EQUAL(chainParams->GetConsensus().nSubsidyHalvingInterval, 657000);
+}
 
 BOOST_AUTO_TEST_CASE(viacoin_consensus_constants_red)
 {
