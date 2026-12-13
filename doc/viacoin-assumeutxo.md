@@ -5,7 +5,8 @@ trusted block height instead of validating all 13.6M+ blocks from genesis.
 The snapshot is verified against a hash hardcoded in `src/kernel/chainparams.cpp`,
 so even snapshots obtained from untrusted sources are safe to use.
 
-For the design rationale, see [design/assumeutxo.md](/doc/design/assumeutxo.md).
+The generic assumeUTXO documents inherited from Bitcoin Core use the default
+data directory in their examples. Follow this guide instead.
 
 ## Current snapshot
 
@@ -20,21 +21,24 @@ For the design rationale, see [design/assumeutxo.md](/doc/design/assumeutxo.md).
 
 ## Quick start
 
-1. Download the snapshot file and place it in your Viacoin data directory
-2. Load it before starting normal sync
+Use a new, empty data directory for 30.x. Never point 30.x at a data
+directory used by Viacoin Core 0.16 (the old default `~/.viacoin`,
+`~/Library/Application Support/Viacoin` or `%APPDATA%\Viacoin`). Pass the
+same `-datadir` to every `viacoind`, `viacoin-qt` and `viacoin-cli` command.
 
-```bash
-viacoin-cli -rpcclienttimeout=0 loadtxoutset /path/to/utxo_snapshot.dat
-```
+1. Start 30.x with its own data directory.
+2. Download the snapshot file.
+3. Load it with `loadtxoutset`.
 
 After loading, the node will have a usable chainstate at the snapshot height
 and sync the remaining blocks from peers. A background validation from genesis
 runs concurrently and will eventually catch up to the snapshot block.
 
-Monitor both chainstates with:
+Monitor both chainstates with (replace `<NEW_DATADIR>` with your 30.x data
+directory):
 
 ```bash
-viacoin-cli getchainstates
+viacoin-cli -datadir="<NEW_DATADIR>" getchainstates
 ```
 
 ## Platform-specific instructions
@@ -42,57 +46,60 @@ viacoin-cli getchainstates
 ### Linux
 
 ```bash
+# A new directory, not ~/.viacoin
+D30="$HOME/.viacoin-30x"
+mkdir -p "$D30"
+
 # Download the snapshot (replace URL with actual hosting location)
-wget -O ~/.viacoin/utxo_snapshot.dat <SNAPSHOT_URL>
+wget -O "$D30/utxo_snapshot.dat" <SNAPSHOT_URL>
 
-# If viacoind is already running:
-viacoin-cli -rpcclienttimeout=0 loadtxoutset ~/.viacoin/utxo_snapshot.dat
-
-# If viacoind is not running yet, start it first:
-viacoind -daemon
-viacoin-cli -rpcclienttimeout=0 loadtxoutset ~/.viacoin/utxo_snapshot.dat
+viacoind -datadir="$D30" -daemon
+viacoin-cli -datadir="$D30" -rpcclienttimeout=0 loadtxoutset "$D30/utxo_snapshot.dat"
 ```
 
 Alternatively, using the Qt GUI:
 
 ```bash
-viacoin-qt &
+viacoin-qt -datadir="$D30" &
 # Then from a terminal:
-viacoin-cli -rpcclienttimeout=0 loadtxoutset ~/.viacoin/utxo_snapshot.dat
+viacoin-cli -datadir="$D30" -rpcclienttimeout=0 loadtxoutset "$D30/utxo_snapshot.dat"
 ```
 
 After `loadtxoutset` completes, the snapshot file can be deleted to save disk
 space:
 
 ```bash
-rm ~/.viacoin/utxo_snapshot.dat
+rm "$D30/utxo_snapshot.dat"
 ```
 
 ### macOS
 
 ```bash
-# Download the snapshot
-curl -L -o ~/Library/Application\ Support/Viacoin/utxo_snapshot.dat <SNAPSHOT_URL>
+# A new directory, not ~/Library/Application Support/Viacoin
+D30="$HOME/Library/Application Support/Viacoin-30x"
+mkdir -p "$D30"
 
-# Load it
-viacoin-cli -rpcclienttimeout=0 loadtxoutset ~/Library/Application\ Support/Viacoin/utxo_snapshot.dat
+curl -L -o "$D30/utxo_snapshot.dat" <SNAPSHOT_URL>
+
+viacoind -datadir="$D30" -daemon
+viacoin-cli -datadir="$D30" -rpcclienttimeout=0 loadtxoutset "$D30/utxo_snapshot.dat"
 ```
-
-The default Viacoin data directory on macOS is:
-`~/Library/Application Support/Viacoin/`
 
 ### Windows
 
 ```powershell
-# Download the snapshot using PowerShell
-Invoke-WebRequest -Uri <SNAPSHOT_URL> -OutFile "$env:APPDATA\Viacoin\utxo_snapshot.dat"
+# A new directory, not %APPDATA%\Viacoin
+$D30 = "$env:APPDATA\Viacoin-30x"
+New-Item -ItemType Directory -Force -Path $D30
 
-# Load it
-viacoin-cli -rpcclienttimeout=0 loadtxoutset "%APPDATA%\Viacoin\utxo_snapshot.dat"
+Invoke-WebRequest -Uri <SNAPSHOT_URL> -OutFile "$D30\utxo_snapshot.dat"
+
+Start-Process -FilePath viacoind -ArgumentList "-datadir=`"$D30`""
+viacoin-cli "-datadir=$D30" -rpcclienttimeout=0 loadtxoutset "$D30\utxo_snapshot.dat"
 ```
 
-The default Viacoin data directory on Windows is:
-`%APPDATA%\Viacoin\`
+The GUI uses the same `-datadir` option, for example
+`viacoin-qt -datadir=<NEW_DATADIR>`.
 
 ## How it works
 
@@ -129,7 +136,7 @@ node is 1100 MiB (overrides the normal 550 MiB minimum).
 If you have a fully synced Viacoin node, you can generate a fresh snapshot:
 
 ```bash
-viacoin-cli -rpcclienttimeout=0 dumptxoutset utxo_snapshot.dat latest
+viacoin-cli -datadir="<NEW_DATADIR>" -rpcclienttimeout=0 dumptxoutset utxo_snapshot.dat latest
 ```
 
 This produces output like:
@@ -139,7 +146,7 @@ This produces output like:
   "coins_written": 3757889,
   "base_hash": "4fbc17c6edf747be9bb16ba3c99dfc3925ed1d891098398d082adcdadcb9afcd",
   "base_height": 13644731,
-  "path": "/home/user/.viacoin/utxo_snapshot.dat",
+  "path": "/home/user/.viacoin-30x/utxo_snapshot.dat",
   "txoutset_hash": "92015bf35909d0c19665d94077f363fd506970c4ec35a53f80f9527603d1310c",
   "nchaintx": 14345241
 }
@@ -154,7 +161,7 @@ To verify an existing hardcoded snapshot hash, regenerate it using the
 `rollback` type:
 
 ```bash
-viacoin-cli -rpcclienttimeout=0 dumptxoutset utxo_snapshot.dat rollback
+viacoin-cli -datadir="<NEW_DATADIR>" -rpcclienttimeout=0 dumptxoutset utxo_snapshot.dat rollback
 ```
 
 ## Troubleshooting
