@@ -4407,7 +4407,7 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     return true;
 }
 
-bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValidationState& state, CBlockIndex** ppindex, bool min_pow_checked)
+bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValidationState& state, CBlockIndex** ppindex, bool min_pow_checked, bool pow_verified)
 {
     AssertLockHeld(cs_main);
 
@@ -4427,11 +4427,7 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
             return true;
         }
 
-        // Viacoin: When min_pow_checked=true, PoW was already validated by
-        // CheckHeadersPoW (P2P IBD) or the data is trusted (reindex from
-        // local disk). Skip the expensive scrypt/auxpow PoW re-check in
-        // CheckBlockHeader to avoid doubling IBD validation time.
-        if (!CheckBlockHeader(block, state, GetConsensus(), /*fCheckPOW=*/!min_pow_checked)) {
+        if (!CheckBlockHeader(block, state, GetConsensus(), /*fCheckPOW=*/!pow_verified)) {
             LogDebug(BCLog::VALIDATION, "%s: Consensus::CheckBlockHeader: %s, %s\n", __func__, hash.ToString(), state.ToString());
             return false;
         }
@@ -4466,14 +4462,14 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
 }
 
 // Exposed wrapper for AcceptBlockHeader
-bool ChainstateManager::ProcessNewBlockHeaders(std::span<const CBlockHeader> headers, bool min_pow_checked, BlockValidationState& state, const CBlockIndex** ppindex)
+bool ChainstateManager::ProcessNewBlockHeaders(std::span<const CBlockHeader> headers, bool min_pow_checked, BlockValidationState& state, const CBlockIndex** ppindex, bool pow_verified)
 {
     AssertLockNotHeld(cs_main);
     {
         LOCK(cs_main);
         for (const CBlockHeader& header : headers) {
             CBlockIndex *pindex = nullptr; // Use a temp pindex instead of ppindex to avoid a const_cast
-            bool accepted{AcceptBlockHeader(header, state, &pindex, min_pow_checked)};
+            bool accepted{AcceptBlockHeader(header, state, &pindex, min_pow_checked, pow_verified)};
             CheckBlockIndex();
 
             if (!accepted) {
@@ -4532,7 +4528,11 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
     CBlockIndex *pindexDummy = nullptr;
     CBlockIndex *&pindex = ppindex ? *ppindex : pindexDummy;
 
-    bool accepted_header{AcceptBlockHeader(block, state, &pindex, min_pow_checked)};
+    // Imports must verify the supplied proof before indexing or marking a known header invalid.
+    // ProcessNewBlock already ran the full check, so CheckBlock reuses its cached result.
+    if (!CheckBlock(block, state, GetConsensus())) return false;
+
+    bool accepted_header{AcceptBlockHeader(block, state, &pindex, min_pow_checked, /*pow_verified=*/block.fChecked)};
     CheckBlockIndex();
 
     if (!accepted_header)
@@ -4572,13 +4572,7 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
         if (pindex->nChainWork < MinimumChainWork()) return true;
     }
 
-    const CChainParams& params{GetParams()};
-
-    // Viacoin: When min_pow_checked=true, PoW was already validated by
-    // CheckHeadersPoW during P2P IBD. Skip the redundant PoW check in
-    // CheckBlock (which calls CheckBlockHeaderForGenesis with fCheckPOW).
-    if (!CheckBlock(block, state, params.GetConsensus(), /*fCheckPOW=*/!min_pow_checked) ||
-        !ContextualCheckBlock(block, state, *this, pindex->pprev)) {
+    if (!ContextualCheckBlock(block, state, *this, pindex->pprev)) {
         if (Assume(state.IsInvalid())) {
             ActiveChainstate().InvalidBlockFound(pindex, state);
         }

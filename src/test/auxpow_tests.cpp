@@ -5,6 +5,7 @@
 #include <auxpow/auxpow.h>
 #include <auxpow/check.h>
 #include <auxpow/consensus.h>
+#include <blockencodings.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <crypto/common.h>
@@ -15,6 +16,8 @@
 #include <test/util/setup_common.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <span>
 
 BOOST_FIXTURE_TEST_SUITE(auxpow_tests, BasicTestingSetup)
 
@@ -130,6 +133,87 @@ BOOST_AUTO_TEST_CASE(block_header_hash_excludes_auxpow_payload_but_serialization
     BOOST_CHECK(stream_one.size() > 80);
     BOOST_CHECK_EQUAL(stream_one.size(), stream_two.size());
     BOOST_CHECK(std::vector<std::byte>(stream_one.begin(), stream_one.end()) != std::vector<std::byte>(stream_two.begin(), stream_two.end()));
+}
+
+BOOST_AUTO_TEST_CASE(auxpow_parent_depth)
+{
+    CBlockHeader header{MakeBaseAuxpowHeader()};
+    CBlockHeader* parent{&header};
+    for (unsigned int depth : {0U, 1U, 2U}) {
+        BOOST_TEST_CONTEXT("parent depth " << depth) {
+            parent->nVersion |= AuxPow::BLOCK_VERSION_AUXPOW;
+            parent->auxpow = MakeAuxpowPayload(depth);
+
+            const auto check = [depth](const auto& original, auto&& decoded) {
+                DataStream stream;
+                stream << original;
+                if (depth == 2) {
+                    BOOST_CHECK_EXCEPTION(stream >> decoded, std::ios_base::failure, HasReason{"auxpow parent nesting too deep"});
+                    return;
+                }
+                const auto expected = stream.str();
+                stream >> decoded;
+                BOOST_REQUIRE(stream.empty());
+                stream << decoded;
+                BOOST_CHECK(stream.str() == expected);
+            };
+
+            CBlockHeader decoded;
+            check(header, decoded);
+            CAuxPow proof;
+            check(*header.auxpow, proof);
+
+            CBlock block{header};
+            block.vtx = {header.auxpow->tx};
+            CBlock decoded_block;
+            check(TX_WITH_WITNESS(block), TX_WITH_WITNESS(decoded_block));
+            CBlockHeaderAndShortTxIDs decoded_compact;
+            check(CBlockHeaderAndShortTxIDs{block, /*nonce=*/42}, decoded_compact);
+
+            // HEADERS reads a separate transaction count after each header.
+            DataStream headers;
+            headers << TX_WITH_WITNESS(std::vector<CBlock>{CBlock{header}, CBlock{header}});
+            BOOST_REQUIRE_EQUAL(ReadCompactSize(headers), 2);
+            CBlockHeader entry;
+            if (depth == 2) {
+                const auto size = headers.size();
+                BOOST_REQUIRE_EXCEPTION(headers >> entry, std::ios_base::failure, HasReason{"auxpow parent nesting too deep"});
+                BOOST_CHECK_EQUAL(size - headers.size(), GetSerializeSize(header) - GetSerializeSize(*parent->auxpow));
+            } else {
+                DataStream expected;
+                expected << header;
+                for (int i = 0; i < 2; ++i) {
+                    headers >> entry;
+                    BOOST_CHECK_EQUAL(ReadCompactSize(headers), 0);
+                    DataStream actual;
+                    actual << entry;
+                    BOOST_CHECK(actual.str() == expected.str());
+                }
+                BOOST_CHECK(headers.empty());
+            }
+
+            parent = &parent->auxpow->parentBlockHeader;
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(auxpow_deep_parent_nesting)
+{
+    CBlockHeader header{MakeBaseAuxpowHeader()};
+    header.auxpow = std::make_shared<CAuxPow>();
+    DataStream single;
+    single << header;
+    const auto parent_size = GetSerializeSize(header.auxpow->parentBlockHeader);
+    // Repeat the prefix without building a recursive object graph in the test.
+    const auto prefix = std::span{single}.first(single.size() - parent_size);
+    DataStream nested;
+    for (int i = 0; i < 30'000; ++i) nested.write(prefix);
+    nested << header;
+
+    CBlockHeader decoded;
+    const auto size = nested.size();
+    BOOST_CHECK_EXCEPTION(nested >> decoded, std::ios_base::failure, HasReason{"auxpow parent nesting too deep"});
+    BOOST_CHECK_EQUAL(size - nested.size(), 2 * prefix.size() + parent_size);
 }
 
 BOOST_AUTO_TEST_CASE(auxpow_parent_block_hash_uses_parent_pow_hash)

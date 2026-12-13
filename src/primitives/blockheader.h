@@ -11,6 +11,7 @@
 #include <uint256.h>
 #include <util/time.h>
 
+#include <cassert>
 #include <memory>
 
 class CAuxPow;
@@ -31,23 +32,21 @@ public:
         SetNull();
     }
 
+    template <typename Stream>
     // NOLINTNEXTLINE(misc-no-recursion)
-    SERIALIZE_METHODS(CBlockHeader, obj)
+    void Serialize(Stream& s) const
     {
-        READWRITE(obj.nVersion, obj.hashPrevBlock, obj.hashMerkleRoot, obj.nTime, obj.nBits, obj.nNonce);
-        if (obj.IsAuxPow()) {
-            // Safe shared_ptr serialization: on read, allocate before
-            // deserializing into it.  On write, the auxpow data is
-            // always present for fully-constructed headers (from P2P or
-            // disk); for headers returned by CBlockIndex::GetBlockHeader()
-            // (no auxpow in memory), IsAuxPow() is true but auxpow is
-            // null -- the 6 basic fields are serialized, auxpow omitted.
-            SER_READ(obj, obj.auxpow = std::make_shared<CAuxPow>());
-            assert(obj.auxpow != nullptr);
-            READWRITE(*obj.auxpow);
-        } else {
-            SER_READ(obj, obj.auxpow.reset());
+        ::SerializeMany(s, nVersion, hashPrevBlock, hashMerkleRoot, nTime, nBits, nNonce);
+        if (IsAuxPow()) {
+            assert(auxpow);
+            ::Serialize(s, *auxpow);
         }
+    }
+
+    template <typename Stream>
+    void Unserialize(Stream& s)
+    {
+        Unserialize(s, /*parent_depth=*/0);
     }
 
     void SetNull()
@@ -90,6 +89,12 @@ public:
     }
 
     void SetAuxPow(CAuxPow* pow);
+
+private:
+    friend class CAuxPow;
+
+    template <typename Stream>
+    void Unserialize(Stream& s, unsigned int parent_depth);
 };
 
 #endif // BITCOIN_PRIMITIVES_BLOCKHEADER_H

@@ -8,6 +8,7 @@
 #include <chainparams.h>
 #include <consensus/consensus.h>
 #include <crypto/common.h>
+#include <hash.h>
 #include <node/blockstorage.h>
 #include <pow.h>
 #include <primitives/block.h>
@@ -537,6 +538,9 @@ BOOST_AUTO_TEST_CASE(viacoin_historical_header_pow_samples)
         DataStream stream{ParseHex(sample.hex)};
         CBlockHeader header;
         stream >> header;
+        BOOST_REQUIRE(stream.empty());
+        stream << header;
+        BOOST_CHECK_EQUAL(HexStr(stream), sample.hex);
         BOOST_CHECK_EQUAL(header.GetHash().ToString(), sample.hash);
         BOOST_CHECK_EQUAL(header.nBits, sample.bits);
         BOOST_CHECK_EQUAL(header.nVersion, sample.version);
@@ -584,6 +588,16 @@ BOOST_AUTO_TEST_CASE(viacoin_historical_auxpow_parent_header_samples)
         parent.nNonce = sample.nonce;
         BOOST_CHECK_EQUAL(parent.GetHash().ToString(), sample.hash);
         BOOST_CHECK(!parent.GetPoWHash().IsNull());
+
+        DataStream stream;
+        stream << parent;
+        BOOST_CHECK_EQUAL(Hash(stream).ToString(), sample.hash);
+        const auto bytes = stream.str();
+        CBlockHeader decoded;
+        stream >> decoded;
+        BOOST_REQUIRE(stream.empty());
+        stream << decoded;
+        BOOST_CHECK(stream.str() == bytes);
     }
 }
 

@@ -1247,6 +1247,7 @@ static RPCHelpMan submitheader()
     }
 
     BlockValidationState state;
+    // Local submissions bypass the chain-work threshold but still require a valid proof.
     chainman.ProcessNewBlockHeaders({{h}}, /*min_pow_checked=*/true, state);
     if (state.IsValid()) return UniValue::VNULL;
     if (state.IsError()) {

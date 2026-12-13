@@ -11,6 +11,7 @@
 #include <primitives/transaction.h>
 #include <uint256.h>
 
+#include <ios>
 #include <vector>
 
 class CAuxPow
@@ -32,11 +33,17 @@ public:
         Unserialize(s);
     }
 
+    template <typename Stream>
     // NOLINTNEXTLINE(misc-no-recursion)
-    SERIALIZE_METHODS(CAuxPow, obj)
+    void Serialize(Stream& s) const
     {
-        READWRITE(TX_WITH_WITNESS(obj.tx), obj.hashBlock, obj.vMerkleBranch, obj.nIndex, obj.vChainMerkleBranch, obj.nChainIndex);
-        READWRITE(obj.parentBlockHeader);
+        ::SerializeMany(s, TX_WITH_WITNESS(tx), hashBlock, vMerkleBranch, nIndex, vChainMerkleBranch, nChainIndex, parentBlockHeader);
+    }
+
+    template <typename Stream>
+    void Unserialize(Stream& s)
+    {
+        Unserialize(s, /*parent_depth=*/0);
     }
 
     uint256 CheckMerkleBranch(const uint256& hash, const std::vector<uint256>& merkle_branch, int index) const
@@ -57,7 +64,34 @@ public:
     {
         return parentBlockHeader.GetPoWHash();
     }
+
+private:
+    friend class CBlockHeader;
+
+    template <typename Stream>
+    // NOLINTNEXTLINE(misc-no-recursion)
+    void Unserialize(Stream& s, unsigned int parent_depth)
+    {
+        ::UnserializeMany(s, TX_WITH_WITNESS(tx), hashBlock, vMerkleBranch, nIndex, vChainMerkleBranch, nChainIndex);
+        parentBlockHeader.Unserialize(s, parent_depth + 1);
+    }
 };
+
+template <typename Stream>
+// NOLINTNEXTLINE(misc-no-recursion)
+void CBlockHeader::Unserialize(Stream& s, unsigned int parent_depth)
+{
+    ::UnserializeMany(s, nVersion, hashPrevBlock, hashMerkleRoot, nTime, nBits, nNonce);
+    if (!IsAuxPow()) {
+        auxpow.reset();
+        return;
+    }
+    if (parent_depth > AuxPow::MAX_AUXPOW_PARENT_DEPTH) {
+        throw std::ios_base::failure("auxpow parent nesting too deep");
+    }
+    auxpow = std::make_shared<CAuxPow>();
+    auxpow->Unserialize(s, parent_depth);
+}
 
 inline void CBlockHeader::SetAuxPow(CAuxPow* pow)
 {
