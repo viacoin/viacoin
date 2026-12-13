@@ -1,276 +1,139 @@
-# Upgrading from Viacoin Core 0.16 to Viacoin Core 30.x
+# Upgrade Viacoin Core 0.16 to 30.2.1
 
-This guide covers moving your wallet and blockchain data from Viacoin Core
-0.16 to Viacoin Core 30.x. Viacoin Core 0.16 is end-of-life.
+**Back up your wallet and rename the old data folder before starting 30.2.1.**
+Otherwise, 30.2.1 can open your 0.16 folder.
 
-## Before You Start
-
-Stop the 0.16 node and wait for it to exit before copying any files.
-Back up the entire 0.16 data directory, including `wallet.dat`, and verify
-that you have a secure backup before proceeding. Keep the original data
-directory and the 0.16 software intact.
-
----
-
-## Data Directory Locations
-
-The default 0.16 data directory depends on your operating system:
-
-| OS | Path |
-|----|------|
-| Linux | `~/.viacoin/` |
-| macOS | `~/Library/Application Support/Viacoin/` |
-| Windows | `%APPDATA%\Viacoin\` |
-
-30.x can select the existing 0.16 directory by default. Give 30.x a separate
-directory and specify it with `-datadir` every time you start the node or
-use `viacoin-cli`. Run only one version at a time if both use the same ports.
-
----
-
-## Wallet Migration
+These steps assume you can spend VIA from one 0.16 wallet named `wallet.dat` in the default folder.
+You'll use the wallet window (`viacoin-qt`), download the blockchain again and convert a copy. Your VIA stays where it is.
+If you use several wallets or a custom folder, identify and back up each wallet before changing any folder names.
 
-Syncing the blockchain in 30.x does not transfer your wallet or keys.
-Migrate the wallet with `migratewallet` as described below.
-`loadwallet` and `restorewallet` cannot open a 0.16 wallet.
-Before migrating a wallet that holds significant funds, practice on a copy
-and send a small amount to and from the migrated wallet.
+## 1. Find your 0.16 wallet
 
-### Migrate a 0.16 wallet with `migratewallet`
+Viacoin Core 0.16 no longer gets security fixes. Leave it closed if it's already stopped.
+If it's running, point to the connections icon. Click it only if it says **Click to disable network activity**.
+Check that the tooltip now says **Network activity disabled**.
+
+| System | Where to look | 0.16 data folder |
+| --- | --- | --- |
+| Linux | Show hidden files in your home folder. | `~/.viacoin` |
+| macOS | In Finder, choose **Go → Go to Folder** and enter `~/Library/Application Support`. | `~/Library/Application Support/Viacoin` |
+| Windows | Enter `%APPDATA%` in the File Explorer address bar. | `%APPDATA%\Viacoin` |
 
-Use a separate 30.x data directory on the same network. Keep the original 0.16 wallet, a verified backup and the old software until you have checked the result. The Bash examples assume mainnet paths, a local node, the default RPC port for each version and one node running at a time. The procedure was tested on regtest with Viacoin Core 0.16.3 and 30.2.0. Use a fully synchronized node with the block history needed for any rescan. Select the same network and any custom RPC port on both the daemon and its client.
+**On Windows**, if you see `wallet` without `.dat`, turn on file name extensions. In Windows 11, choose **View → Show → File name extensions**.
 
-**1. Back up the old wallet.** Set `CLI16` and `CLI30` to the absolute paths of the respective `viacoin-cli` executables. Set `D16` and `D30` to the two data directories. Set `SAFE` to an existing private backup directory outside both. Use absolute paths and new backup filenames. Stop on any error. The example uses the old wallet name `wallet.dat`. Substitute the actual filename if different.
+Look for `wallet.dat` inside `wallets` or directly inside the data folder.
+If you can't find your wallet or see two copies, stop before renaming anything.
 
-```bash
-umask 077
-via016_wallet() {
-    "$CLI16" -datadir="$D16" -rpcwallet=wallet.dat "$@"
-}
-via016_wallet getbestblockhash
-via016_wallet getbalance
-via016_wallet getbalance '*' 1 true
-via016_wallet listtransactions '*' 100 0 true
-via016_wallet listreceivedbyaddress 0 true true
-via016_wallet backupwallet "$SAFE/legacy016.dat"
-```
+## 2. Back up your wallet
 
-Record the tip, balances, known addresses, labels and transaction IDs privately. The second balance includes watched outputs with at least one confirmation. Paginate longer histories by increasing the skip argument. Check the backup succeeded, then run `"$CLI16" -datadir="$D16" stop` and wait for the process to exit. If 0.16 is already fully stopped, an intact copy of its actual `wallet.dat` also worked. Never make a filesystem copy of an open wallet. No text export or unlock is needed for `backupwallet`.
-
-**2. Stage a copy.** Set `WD` to the absolute wallet directory used by your synchronized 30.x node. For a fresh mainnet setup, set `WD="$D30/wallets"` and create that directory before starting 30.x with `-datadir="$D30" -walletdir="$WD"`. On a running installation use its already configured wallet directory. Choose an unused name, including any associated `_watchonly` and `_solvables` names. Do not first create a wallet with that name.
+Use an empty folder on a private USB stick or external drive. Keep the drive secure.
+If you have a second drive, keep another copy in a separate safe place.
+Never share your wallet file, private keys or passphrase.
 
-```bash
-via30_cli() {
-    "$CLI30" -datadir="$D30" -rpcclienttimeout=0 "$@"
-}
-via30_cli getbestblockhash
-via30_cli listwalletdir
-(
-    set -eu
-    umask 077
-    mkdir "$WD/via016"
-    cp "$SAFE/legacy016.dat" "$WD/via016/wallet.dat"
-    cmp "$SAFE/legacy016.dat" "$WD/via016/wallet.dat"
-)
-via30_cli listwalletdir
-```
+- **If 0.16 is open**, note your available balance and a recent transaction.
+  Find a familiar address under **File → Receiving addresses** and save it with your notes.
+  Choose **File → Backup Wallet** and save `wallet.dat` on the drive. Wait for **Backup Successful**.
+  Then choose **File → Exit** on Windows or Linux, or press **Command-Q** on macOS.
+  Wait for the shutdown window to disappear. Leave 0.16 closed.
+- **If 0.16 shut down cleanly**, copy `wallet.dat` to the drive. Don't reopen 0.16.
+  Never copy the file by hand while 0.16 is running.
 
-Confirm that `via016` is listed as a legacy wallet requiring migration. If the file is unflushed, return to 0.16 and make a fresh `backupwallet` backup. Wait for 30.x to include the old chain tip before comparing balances. Account for any transactions confirmed since the backup. Leave the staged wallet unloaded.
-
-**3. Run one of the following commands.** For an unencrypted wallet, run
+Stop if 0.16 didn't shut down cleanly, the backup failed or the file is missing or empty.
 
-```bash
-via30_cli migratewallet via016
-```
+## 3. Rename the old data folder
 
-For an encrypted wallet use this Bash prompt to pass the original single-line passphrase privately. The CLI option `-stdinwalletpassphrase` cannot be used with `migratewallet`.
-
-```bash
-(
-    set +x
-    set -o pipefail
-    IFS= read -r -s -p '0.16 wallet passphrase> ' wallet_pass || exit 1
-    printf '\n' >&2
-    printf '%s\n' "$wallet_pass" | via30_cli -stdin migratewallet via016
-)
-```
+**Before renaming anything**, make sure 0.16 has finished shutting down and you have a copy of `wallet.dat` on your backup drive.
 
-The RPC replaces the working copy with a SQLite descriptor wallet and loads the result. Save the returned `backup_path` and every wallet name. A wallet with watched addresses can return `watchonly_name`. A wallet with additional solvable scripts can also return `solvables_name`. Protect the automatic legacy backup like the original. To retry from that BDB backup, stage a copy under a fresh name and use `migratewallet` again. In 30.2.0, `restorewallet` failed on that backup despite the RPC help. It worked on the new SQLite backups.
-
-**4. Check and back up every returned wallet.** Set `ADDRESS` to a known old receiving address. Use the actual returned names. Skip the watch-only commands if there was no such result. Check any additional wallet in the same way and give each backup a different filename.
+**Stop if the new name is already in use.** Don't merge or replace folders.
 
-```bash
-via30_cli listwallets
-via30_cli -rpcwallet=via016 getwalletinfo
-via30_cli -rpcwallet=via016 getbalances
-via30_cli -rpcwallet=via016 getaddressinfo "$ADDRESS"
-via30_cli -rpcwallet=via016 listtransactions '*' 100 0
-via30_cli -rpcwallet=via016 backupwallet "$SAFE/via016.sqlite"
+Rename only the last folder, `Viacoin` on Windows and macOS or `.viacoin` on Linux.
+Leave it in the same place with everything inside. This keeps 30.2.1 from opening the old folder by default.
 
-# Only if the RPC returned via016_watchonly.
-# Set WATCH to an old watched address.
-via30_cli -rpcwallet=via016_watchonly getwalletinfo
-via30_cli -rpcwallet=via016_watchonly getbalances
-via30_cli -rpcwallet=via016_watchonly getaddressinfo "$WATCH"
-via30_cli -rpcwallet=via016_watchonly listtransactions '*' 100 0
-via30_cli -rpcwallet=via016_watchonly backupwallet "$SAFE/via016-watch.sqlite"
-```
+| System | Before | After |
+| --- | --- | --- |
+| Windows | `C:\Users\<you>\AppData\Roaming\Viacoin` | `C:\Users\<you>\AppData\Roaming\Viacoin-0.16` |
+| macOS | `/Users/<you>/Library/Application Support/Viacoin` | `/Users/<you>/Library/Application Support/Viacoin-0.16` |
+| Linux | `/home/<you>/.viacoin` | `/home/<you>/.viacoin-0.16` |
 
-Look for `format=sqlite`, `descriptors=true`, `scanning=false` and a current `lastprocessedblock`. Compare `mine.trusted`, pending and immature balances separately. Check `ismine` and labels on known addresses. In the watch-only wallet, `private_keys_enabled=false` and `ismine=true` for watched addresses are expected. Its balance is separate. A transaction paying both wallets can appear in both histories.
+These paths are examples. `<you>` is your account name. On Windows, `%APPDATA%` usually opens `Roaming`. Leave `Roaming` unchanged.
 
-**5. Make the primary wallet reopen.** While `via016` is loaded, run
+- **Windows** — Enter `%APPDATA%` in the File Explorer address bar and press **Enter**.
+  Right-click the `Viacoin` folder, choose **Rename**, type `Viacoin-0.16` and press **Enter**.
+- **macOS** — In Finder, choose **Go → Go to Folder**. Enter `~/Library/Application Support` and press **Return**.
+  Click `Viacoin` once, press **Return**, type `Viacoin-0.16` and press **Return** again.
+- **Linux** — Open your home folder and turn on **Show Hidden Files** (**Ctrl+H** in GNOME Files).
+  Right-click `.viacoin`, choose **Rename**, type `.viacoin-0.16` and press **Enter**. Keep the first dot.
 
-```bash
-via30_cli unloadwallet via016
-via30_cli loadwallet via016 true
-```
+Leave the old block files in the renamed folder. Don't copy them into the new installation.
 
-After restarting 30.x, check `via30_cli listwallets`. For each missing returned wallet, run `via30_cli loadwallet NAME true` with its actual name. Repeat the balance, history and address checks with `-rpcwallet`. Keep the original backups. If any check fails, stop and investigate before relying on the migrated wallet.
+## 4. Download the blockchain
 
----
+On Windows, check `%LOCALAPPDATA%\Viacoin` first. If that folder already exists, stop before opening 30.2.1.
 
-## Blockchain Data Migration
+1. Install and open [Viacoin Core 30.2.1](https://github.com/viacoin/viacoin/releases/tag/v30.2.1).
+   On the welcome screen, select **Use the default data directory**.
+2. Make sure **Limit block chain storage to** is unchecked so your wallet can scan old transactions.
+   Check that you have room for the full download before clicking **OK**.
+3. Choose **Window → Information**. **Datadir** shows your new folder.
+   Linux and macOS reuse the original path. Windows normally uses `%LOCALAPPDATA%\Viacoin` after the rename.
+   If the welcome screen never appeared or **Datadir** shows an unexpected folder, quit and check the folder before copying your wallet.
+4. Wait for the download to finish. Point to the sync icon to check for **Up to date**.
+   **No wallet has been loaded** is normal. Syncing alone cannot recover your keys.
 
-### Using Donor Block Data
+## 5. Migrate a copy
 
-Use a backup of the stopped 0.16 node as `<OLD_DATADIR>` and a new,
-empty directory as `<NEW_DATADIR>`. Do not use the same path for both.
+1. Leave 30.2.1 open. In your file manager, open `wallets` inside the new data folder.
+   If `Personal`, `Personal_watchonly` or `Personal_solvables` already exists, stop before copying anything.
+   Otherwise, create an empty folder named `Personal`. This will be your wallet name. Skip **Create Wallet**.
+2. Copy `wallet.dat` from your backup drive into `Personal`. Keep the backup on the drive.
+   Check that `wallets/Personal/wallet.dat` matches the backup's size.
+3. Choose **File → Migrate Wallet → Personal** and click **Yes**.
+   If you encrypted your wallet, enter your 0.16 passphrase when prompted.
+4. Wait for **Migration Successful**. Note every wallet name in the message.
 
-1. Install the 30.x binary for your platform.
-2. Create a new data directory.
-3. Copy only the block files:
+If you see **No wallets available**, check **Datadir** and the filename, then reopen **Migrate Wallet**.
+No restart is needed. **Open Wallet** and **Restore Wallet** cannot convert a 0.16 wallet.
 
-   **Linux/macOS:**
-   ```bash
-   mkdir -p "<NEW_DATADIR>/blocks"
-   cp "<OLD_DATADIR>/blocks"/blk*.dat "<NEW_DATADIR>/blocks/"
-   cp "<OLD_DATADIR>/blocks"/rev*.dat "<NEW_DATADIR>/blocks/"
-   ```
+## 6. Check your balance and make new backups
 
-   **Windows (PowerShell):**
-   ```powershell
-   New-Item -ItemType Directory -Force -Path "<NEW_DATADIR>\blocks"
-   Copy-Item "<OLD_DATADIR>\blocks\blk*.dat" "<NEW_DATADIR>\blocks\"
-   Copy-Item "<OLD_DATADIR>\blocks\rev*.dat" "<NEW_DATADIR>\blocks\"
-   ```
-
-4. Start 30.x with `-datadir=<NEW_DATADIR> -reindex` to rebuild the chainstate
-   and block index from the copied block files:
-
-   **Linux/macOS:**
-   ```bash
-   viacoind -datadir="<NEW_DATADIR>" -reindex
-   ```
-
-   **Windows:**
-   ```powershell
-   viacoind -datadir="<NEW_DATADIR>" -reindex
-   ```
-
-   If the reindex stops making progress before reaching the current chain
-   tip, stop the node and use the full network sync or assumeUTXO described
-   below in a new, empty data directory instead.
-
-### Fast Sync with assumeUTXO (Alternative)
-
-If you don't have access to old block data, you can use an assumeUTXO snapshot
-to bootstrap quickly. See [viacoin-assumeutxo.md](/doc/viacoin-assumeutxo.md)
-for platform-specific instructions.
-
-### What NOT to Copy
-
-| File/Directory | Reason |
-|----------------|--------|
-| `wallet.dat` | Migrate a backup copy with `migratewallet` (see Wallet Migration) |
-| `chainstate/` | Format changed — 30.x will rebuild via -reindex |
-| `blocks/index/` | Format changed — 30.x will rebuild via -reindex |
-| `peers.dat` | Format may differ — 30.x will discover peers |
-| `database/` | BDB environment from old wallet — not needed |
-| `fee_estimates.dat` | Format changed — 30.x will re-estimate |
-
-### Full Network Sync (Alternative)
-
-To sync from scratch, create an empty directory for 30.x and start the node
-with that directory:
-
-```
-viacoind -datadir="<NEW_DATADIR>"
-```
-
-The 30.x binary has optimized IBD parameters (32x block download window,
-parallel header sync) which should speed up the initial sync compared to
-older versions.
-
----
-
-## Configuration Changes
-
-Review old `viacoin.conf` settings before reusing them with 30.x. Notable
-differences:
-
-- The 30.x binary reads `viacoin.conf` (not `bitcoin.conf`)
-- Some RPC commands have changed. Check `viacoin-cli -datadir="<NEW_DATADIR>" help` for the current list.
-- Fee defaults are different (see below)
-- The `-skipcheckpowatload` option (default: true) skips PoW verification at
-  startup for faster load times on trusted local data
-
----
-
-## Fee Defaults
-
-Viacoin 30.x uses Viacoin-specific fee defaults, including higher relay and
-wallet fallback thresholds due to Viacoin's smaller block size:
-
-| Setting | Viacoin | Bitcoin |
-|---------|---------|---------|
-| Incremental relay fee | 0.00001 VIA/kvB | 0.00001 BTC/kvB |
-| Minimum relay fee | 0.001 VIA/kvB | 0.000001 BTC/kvB |
-| Fallback fee | 0.002 VIA/kvB | 0 BTC/kvB |
-| Discard fee | 0.001 VIA/kvB | 0.0001 BTC/kvB |
-| Dust relay fee | 0.003 VIA/kvB | 0.00003 BTC/kvB |
-
-If your old `viacoin.conf` sets explicit fee values, review them — some
-may now be below the new minimums.
-
----
-
-## SSE2/AVX2 Scrypt Acceleration
-
-Viacoin 30.x includes SSE2- and AVX2-optimized scrypt for faster PoW
-verification. On x86-64 systems (virtually all modern PCs), SSE2 is always
-enabled. AVX2 is detected at runtime.
-
-You can verify which implementation is active by checking the debug log
-at startup:
-
-```
-scrypt: using scrypt-sse2 as built-in
-```
-
----
-
-## Verifying Blockchain Sync
-
-Check sync progress with `viacoin-cli -datadir="<NEW_DATADIR>" getblockchaininfo`.
-Once sync finishes, compare the block height and best block hash with your
-0.16 node at the same chain tip. These checks cover blockchain data only.
-
----
-
-## Troubleshooting
-
-### "Error loading block index"
-
-Check that you started 30.x with the new data directory. If you copied
-`chainstate/` or `blocks/index/` from 0.16, start again in a fresh directory
-using only the block files described above.
-
-### Slow startup / reindex
-
-The `-reindex` process recomputes scrypt hashes for every block. With the
-default `-skipcheckpowatload=true`, PoW verification is skipped at startup,
-but the full reindex still takes time. On a modern machine, expect
-several hours for Viacoin's 13.6M+ blocks.
-
-Consider using assumeUTXO for a faster bootstrap — see
-[viacoin-assumeutxo.md](/doc/viacoin-assumeutxo.md).
+1. Look for **Personal** in the window title. Use the **Wallet** list to switch if several wallets are open.
+   Check **Available** on **Overview** and look for familiar payments under **Transactions**.
+   Compare **Window → Receiving addresses** with your records.
+   Allow for payments since the backup.
+2. Check any extra wallets separately. `Personal_watchonly` tracks addresses without the keys to spend their VIA.
+   `Personal_solvables` holds payment scripts your old wallet knew but did not watch.
+3. For each wallet, choose **File → Backup Wallet**. Use a different filename on your backup drive each time.
+   Wait for **Backup Successful**. Keep the 0.16 backup and renamed folder.
+4. Quit and reopen 30.2.1. Sometimes only the extra wallets reopen.
+   If **Personal** is missing, choose **File → Open Wallet → Personal** and check the balance again.
+
+**If migration fails or anything is missing**, stop before sending VIA. Keep your old folder, your backups and any `.legacy.bak` file in `wallets`.
+The automatic backup is still a 0.16 wallet. **Restore Wallet** cannot open it in 30.2.1.
+If you only have private keys, a text export or a seed phrase, see [key recovery](viacoin-key-recovery.md).
+Ask for help at <https://github.com/viacoin/viacoin/issues> with the error message. Remove personal details first.
+Never send anyone your wallet, key export, passphrase or a screenshot of the console.
+
+## For node operators
+
+For each running 0.16 wallet, use `backupwallet` with a new filename on a private drive outside the data folder.
+Check the backup. Stop 0.16, wait for it to exit and rename its data folder.
+
+Start 30.2.1 `viacoind` with a fresh data directory and pruning disabled.
+If you specify `-datadir`, create the empty directory first and pass the same path to `viacoin-cli`.
+If you use `-walletdir`, create an empty directory first and pass its absolute path to `viacoind` at startup.
+Wait for sync to finish. If you have no wallet, stop here.
+
+Check the startup log for `Using wallet directory`. In that directory, check that `Personal`, `Personal_watchonly` and `Personal_solvables` are unused.
+Create `Personal` and copy the backup into it as `wallet.dat`. Keep the original backup.
+
+Check that `viacoin-cli listwalletdir` lists `Personal` as a legacy wallet.
+For an unencrypted wallet, run `viacoin-cli -rpcclienttimeout=0 migratewallet Personal`.
+For an encrypted wallet, use the window or pipe one passphrase line from a secret manager to
+`viacoin-cli -rpcclienttimeout=0 -stdin migratewallet Personal`. Keep passphrases out of command arguments.
+
+Record `backup_path` and all wallet names. Select each with `-rpcwallet` for `getwalletinfo`, `getbalances` and `backupwallet`.
+After restart, check `viacoin-cli listwallets`. If `Personal` is missing, run `viacoin-cli loadwallet Personal true`.
+
+**To help the network**, you can accept incoming connections on TCP port 5223 on Viacoin mainnet.
+By default, 30.2.1 asks your router to open this port using PCP or NAT-PMP.
+If your router doesn't support either, you can forward TCP port 5223 to your computer in the router settings.

@@ -47,55 +47,55 @@ viacoin-cli -datadir="<NEW_DATADIR>" getchainstates
 
 ```bash
 # A new directory, not ~/.viacoin
-D30="$HOME/.viacoin-30x"
-mkdir -p "$D30"
+VIACOIN_DATADIR="$HOME/.viacoin-snapshot"
+mkdir -p "$VIACOIN_DATADIR"
 
 # Download the snapshot (replace URL with actual hosting location)
-wget -O "$D30/utxo_snapshot.dat" <SNAPSHOT_URL>
+wget -O "$VIACOIN_DATADIR/utxo_snapshot.dat" <SNAPSHOT_URL>
 
-viacoind -datadir="$D30" -daemon
-viacoin-cli -datadir="$D30" -rpcclienttimeout=0 loadtxoutset "$D30/utxo_snapshot.dat"
+viacoind -datadir="$VIACOIN_DATADIR" -daemon
+viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$VIACOIN_DATADIR/utxo_snapshot.dat"
 ```
 
 Alternatively, using the Qt GUI:
 
 ```bash
-viacoin-qt -datadir="$D30" &
+viacoin-qt -datadir="$VIACOIN_DATADIR" &
 # Then from a terminal:
-viacoin-cli -datadir="$D30" -rpcclienttimeout=0 loadtxoutset "$D30/utxo_snapshot.dat"
+viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$VIACOIN_DATADIR/utxo_snapshot.dat"
 ```
 
 After `loadtxoutset` completes, the snapshot file can be deleted to save disk
 space:
 
 ```bash
-rm "$D30/utxo_snapshot.dat"
+rm "$VIACOIN_DATADIR/utxo_snapshot.dat"
 ```
 
 ### macOS
 
 ```bash
 # A new directory, not ~/Library/Application Support/Viacoin
-D30="$HOME/Library/Application Support/Viacoin-30x"
-mkdir -p "$D30"
+VIACOIN_DATADIR="$HOME/Library/Application Support/Viacoin-snapshot"
+mkdir -p "$VIACOIN_DATADIR"
 
-curl -L -o "$D30/utxo_snapshot.dat" <SNAPSHOT_URL>
+curl -L -o "$VIACOIN_DATADIR/utxo_snapshot.dat" <SNAPSHOT_URL>
 
-viacoind -datadir="$D30" -daemon
-viacoin-cli -datadir="$D30" -rpcclienttimeout=0 loadtxoutset "$D30/utxo_snapshot.dat"
+viacoind -datadir="$VIACOIN_DATADIR" -daemon
+viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$VIACOIN_DATADIR/utxo_snapshot.dat"
 ```
 
 ### Windows
 
 ```powershell
 # A new directory, not %APPDATA%\Viacoin
-$D30 = "$env:APPDATA\Viacoin-30x"
-New-Item -ItemType Directory -Force -Path $D30
+$VIACOIN_DATADIR = "$env:APPDATA\Viacoin-snapshot"
+New-Item -ItemType Directory -Force -Path $VIACOIN_DATADIR
 
-Invoke-WebRequest -Uri <SNAPSHOT_URL> -OutFile "$D30\utxo_snapshot.dat"
+Invoke-WebRequest -Uri <SNAPSHOT_URL> -OutFile "$VIACOIN_DATADIR\utxo_snapshot.dat"
 
-Start-Process -FilePath viacoind -ArgumentList "-datadir=`"$D30`""
-viacoin-cli "-datadir=$D30" -rpcclienttimeout=0 loadtxoutset "$D30\utxo_snapshot.dat"
+Start-Process -FilePath viacoind -ArgumentList "-datadir=`"$VIACOIN_DATADIR`""
+viacoin-cli "-datadir=$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$VIACOIN_DATADIR\utxo_snapshot.dat"
 ```
 
 The GUI uses the same `-datadir` option, for example
@@ -146,7 +146,7 @@ This produces output like:
   "coins_written": 3757889,
   "base_hash": "4fbc17c6edf747be9bb16ba3c99dfc3925ed1d891098398d082adcdadcb9afcd",
   "base_height": 13644731,
-  "path": "/home/user/.viacoin-30x/utxo_snapshot.dat",
+  "path": "/home/user/.viacoin-snapshot/utxo_snapshot.dat",
   "txoutset_hash": "92015bf35909d0c19665d94077f363fd506970c4ec35a53f80f9527603d1310c",
   "nchaintx": 14345241
 }

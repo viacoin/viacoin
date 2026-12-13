@@ -29,14 +29,10 @@ Upgrading from 0.16
 -------------------
 
 Viacoin Core 0.16 is end-of-life and receives no security fixes.
-Upgrade your node to 30.2.1. Follow the [migration guide](/doc/viacoin-migration.md)
-to move blockchain data to a separate directory.
-
-Wallet migration from 0.16 is now documented and tested. Back up the 0.16
-wallet with `backupwallet`, then convert a copy with `migratewallet` in
-30.2.1, as described in the [migration guide](/doc/viacoin-migration.md).
-The previous guide recommended wallet import commands that are unavailable
-in 30.x.
+Back up your wallet and quit 0.16. Rename the old data folder before
+starting 30.2.1. Sync from the network, then use **File → Migrate Wallet**
+on a copy of your wallet. Follow the [migration guide](viacoin-migration.md)
+to check and back up each wallet.
 
 Until you have migrated, isolate any remaining 0.16 node from untrusted
 peers. Run it with `-listen=0` and `-connect=<address>` pointing to your own
