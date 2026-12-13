@@ -1,9 +1,7 @@
 # Viacoin assumeUTXO Fast-Sync
 
-assumeUTXO allows a new Viacoin node to bootstrap from a UTXO snapshot at a
-trusted block height instead of validating all 13.6M+ blocks from genesis.
-The snapshot is verified against a hash hardcoded in `src/kernel/chainparams.cpp`,
-so even snapshots obtained from untrusted sources are safe to use.
+assumeUTXO lets a new Viacoin node sync from a UTXO snapshot while it
+validates earlier blocks from genesis in the background.
 
 The generic assumeUTXO documents inherited from Bitcoin Core use the default
 data directory in their examples. Follow this guide instead.
@@ -17,7 +15,8 @@ data directory in their examples. Follow this guide instead.
 | UTXO set hash | `92015bf35909d0c19665d94077f363fd506970c4ec35a53f80f9527603d1310c` |
 | Chain TX count | 14,345,241 |
 | UTXO coins | 3,757,889 |
-| Snapshot file size | ~223 MB |
+| Snapshot file size | ~223 MiB |
+| Snapshot file SHA256 | `a6bee6f0dd1938adff505bd2994567f0b5fe5c1cbb9f41880eef5616c85c25d3` |
 
 ## Quick start
 
@@ -26,16 +25,26 @@ directory used by Viacoin Core 0.16 (the old default `~/.viacoin`,
 `~/Library/Application Support/Viacoin` or `%APPDATA%\Viacoin`). Pass the
 same `-datadir` to every `viacoind`, `viacoin-qt` and `viacoin-cli` command.
 
-1. Start 30.x with its own data directory.
-2. Download the snapshot file.
-3. Load it with `loadtxoutset`.
+1. Start Viacoin Core 30.2.1 with its own data directory.
+2. Download [viacoin-utxo-snapshot-13644731.dat](https://github.com/viacoin/viacoin/releases/download/v30.2.0/viacoin-utxo-snapshot-13644731.dat)
+   from the [30.2.0 release](https://github.com/viacoin/viacoin/releases/tag/v30.2.0).
+   30.2.1 still uses this snapshot because its UTXO set hash is in
+   `src/kernel/chainparams.cpp`.
+3. Use the command for your platform below to compare the file's SHA256 with
+   the entry for that filename in the release's signed
+   [SHA256SUMS](https://github.com/viacoin/viacoin/releases/download/v30.2.0/SHA256SUMS).
+   Stop if the checksums differ (ignore letter case). The file checksum
+   covers the entire download. The UTXO set hash covers the coins it contains.
+4. Wait until `getchainstates` reports at least 13,644,731 `headers`, then
+   load the file with `loadtxoutset`. You don't need to wait for `blocks`
+   to reach that height.
 
-After loading, the node will have a usable chainstate at the snapshot height
-and sync the remaining blocks from peers. A background validation from genesis
-runs concurrently and will eventually catch up to the snapshot block.
+The node then downloads blocks from peers starting at height 13,644,732
+and validates them up to the network tip. Wait for this sync to finish
+before relying on the node for current balances.
 
-Monitor both chainstates with (replace `<NEW_DATADIR>` with your 30.x data
-directory):
+Use `getchainstates` to check header sync and monitor both chainstates.
+Replace `<NEW_DATADIR>` with your 30.x data directory.
 
 ```bash
 viacoin-cli -datadir="<NEW_DATADIR>" getchainstates
@@ -50,26 +59,23 @@ viacoin-cli -datadir="<NEW_DATADIR>" getchainstates
 VIACOIN_DATADIR="$HOME/.viacoin-snapshot"
 mkdir -p "$VIACOIN_DATADIR"
 
-# Download the snapshot (replace URL with actual hosting location)
-wget -O "$VIACOIN_DATADIR/utxo_snapshot.dat" <SNAPSHOT_URL>
-
 viacoind -datadir="$VIACOIN_DATADIR" -daemon
-viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$VIACOIN_DATADIR/utxo_snapshot.dat"
+SNAPSHOT="$VIACOIN_DATADIR/viacoin-utxo-snapshot-13644731.dat"
+wget -O "$SNAPSHOT" https://github.com/viacoin/viacoin/releases/download/v30.2.0/viacoin-utxo-snapshot-13644731.dat
+sha256sum "$SNAPSHOT"
+viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcwait getchainstates
 ```
 
-Alternatively, using the Qt GUI:
+Load the snapshot once the checksum matches and `headers` is at least 13,644,731.
 
 ```bash
-viacoin-qt -datadir="$VIACOIN_DATADIR" &
-# Then from a terminal:
-viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$VIACOIN_DATADIR/utxo_snapshot.dat"
+viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$SNAPSHOT"
 ```
 
-After `loadtxoutset` completes, the snapshot file can be deleted to save disk
-space:
+For the Qt GUI, use this command in place of `viacoind` to enable RPC.
 
 ```bash
-rm "$VIACOIN_DATADIR/utxo_snapshot.dat"
+viacoin-qt -datadir="$VIACOIN_DATADIR" -server &
 ```
 
 ### macOS
@@ -79,10 +85,17 @@ rm "$VIACOIN_DATADIR/utxo_snapshot.dat"
 VIACOIN_DATADIR="$HOME/Library/Application Support/Viacoin-snapshot"
 mkdir -p "$VIACOIN_DATADIR"
 
-curl -L -o "$VIACOIN_DATADIR/utxo_snapshot.dat" <SNAPSHOT_URL>
-
 viacoind -datadir="$VIACOIN_DATADIR" -daemon
-viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$VIACOIN_DATADIR/utxo_snapshot.dat"
+SNAPSHOT="$VIACOIN_DATADIR/viacoin-utxo-snapshot-13644731.dat"
+curl -fL -o "$SNAPSHOT" https://github.com/viacoin/viacoin/releases/download/v30.2.0/viacoin-utxo-snapshot-13644731.dat
+shasum -a 256 "$SNAPSHOT"
+viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcwait getchainstates
+```
+
+Load the snapshot once the checksum matches and `headers` is at least 13,644,731.
+
+```bash
+viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$SNAPSHOT"
 ```
 
 ### Windows
@@ -92,44 +105,56 @@ viacoin-cli -datadir="$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$VIACO
 $VIACOIN_DATADIR = "$env:APPDATA\Viacoin-snapshot"
 New-Item -ItemType Directory -Force -Path $VIACOIN_DATADIR
 
-Invoke-WebRequest -Uri <SNAPSHOT_URL> -OutFile "$VIACOIN_DATADIR\utxo_snapshot.dat"
-
 Start-Process -FilePath viacoind -ArgumentList "-datadir=`"$VIACOIN_DATADIR`""
-viacoin-cli "-datadir=$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$VIACOIN_DATADIR\utxo_snapshot.dat"
+$SNAPSHOT = "$VIACOIN_DATADIR\viacoin-utxo-snapshot-13644731.dat"
+Invoke-WebRequest -Uri https://github.com/viacoin/viacoin/releases/download/v30.2.0/viacoin-utxo-snapshot-13644731.dat -OutFile $SNAPSHOT
+(Get-FileHash -Algorithm SHA256 -LiteralPath $SNAPSHOT).Hash
+viacoin-cli "-datadir=$VIACOIN_DATADIR" -rpcwait getchainstates
 ```
 
-The GUI uses the same `-datadir` option, for example
-`viacoin-qt -datadir=<NEW_DATADIR>`.
+Load the snapshot once the checksum matches and `headers` is at least 13,644,731.
+
+```powershell
+viacoin-cli "-datadir=$VIACOIN_DATADIR" -rpcclienttimeout=0 loadtxoutset "$SNAPSHOT"
+```
+
+For the Qt GUI, use this command in place of the `Start-Process` line above.
+
+```powershell
+Start-Process -FilePath viacoin-qt -ArgumentList "-datadir=`"$VIACOIN_DATADIR`" -server"
+```
 
 ## How it works
 
 1. `loadtxoutset` reads the snapshot file and deserializes the UTXO set into a
    new `chainstate_snapshot/` directory inside the data directory.
 
-2. The snapshot's `hash_serialized` is checked against the value hardcoded in
-   `src/kernel/chainparams.cpp`. If it doesn't match, the load is rejected.
-   This means even a tampered download cannot compromise your node.
+2. `loadtxoutset` rejects a wrong or tampered snapshot if the base block
+   is unrecognized or the computed UTXO set hash differs from the
+   `hash_serialized` value in `src/kernel/chainparams.cpp`.
 
 3. The snapshot chainstate becomes the active chainstate. The node syncs
    forward from the snapshot height to the network tip using normal block
    download.
 
 4. A background chainstate validates blocks from genesis to the snapshot
-   height. This takes several hours but happens in the background -- your
-   node is usable immediately.
+   height. This can take hours or longer depending on hardware and network
+   speed. You can use the node at the tip while this continues.
 
 5. Once background validation reaches the snapshot block and confirms the
-   UTXO set matches, the two chainstates are merged and the background
-   validation is cleaned up.
+   UTXO set matches, `getchainstates` shows one chainstate with `validated`
+   set to `true`. The node removes the background chainstate on the next
+   startup.
 
 ## Pruning
 
-A pruned node can load a snapshot. The snapshot file can be deleted as soon as
-`loadtxoutset` finishes.
+A pruned node can load a snapshot. You can delete the snapshot file once
+`loadtxoutset` succeeds.
 
 During background validation there will be two chainstate directories on disk,
-each potentially multiple gigabytes. The minimum `-prune` setting for a snapshot
-node is 1100 MiB (overrides the normal 550 MiB minimum).
+each potentially multiple gigabytes. Automatic pruning still accepts
+`-prune=550`, but the node allocates a block file target of at least 550 MiB
+per chainstate (1100 MiB total while both are active).
 
 ## Generating a new snapshot
 
@@ -161,23 +186,21 @@ To verify an existing hardcoded snapshot hash, regenerate it using the
 `rollback` type:
 
 ```bash
-viacoin-cli -datadir="<NEW_DATADIR>" -rpcclienttimeout=0 dumptxoutset utxo_snapshot.dat rollback
+viacoin-cli -datadir="<NEW_DATADIR>" -rpcclienttimeout=0 dumptxoutset utxo_rollback.dat rollback
 ```
 
 ## Troubleshooting
 
-**"assumeutxo snapshot not found"** -- The node didn't find a snapshot
-chainstate on disk. This is normal for a fresh node. Either use `loadtxoutset`
-to load one, or do a full IBD from genesis.
+**"The base block header ... must appear in the headers chain"** -- Wait for
+`headers` in `getchainstates` to reach 13,644,731 and retry `loadtxoutset`.
 
-**"Failed to read block header from disk"** -- This can happen if the node
-was compiled before the Bug C fix (CBlockIndex auxpow removal). Ensure you
-are running a build from commit `f4f3418bda` or later.
+**"Failed to read block header from disk"** -- A full AuxPoW header requires
+the block file. Check whether the node has downloaded the block or pruned it.
 
-**Background validation is slow** -- Normal for Viacoin. The 13.6M blocks
-require scrypt PoW verification for each header. Background validation may
-take several hours. Your node remains fully usable during this time.
+**Background validation is slow** -- While `getchainstates` shows two
+chainstates, the first one's `blocks` tracks background validation. The
+second shows progress toward the network tip.
 
 **Disk space concerns** -- During background validation, two chainstates
 exist on disk. Ensure you have at least 30 GB free. The extra chainstate
-is cleaned up automatically after validation completes.
+is cleaned up on the next startup after validation completes.
