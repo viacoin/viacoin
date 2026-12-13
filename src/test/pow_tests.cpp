@@ -4,6 +4,7 @@
 
 #include <chain.h>
 #include <chainparams.h>
+#include <consensus/consensus.h>
 #include <pow.h>
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
@@ -12,6 +13,14 @@
 #include <boost/test/unit_test.hpp>
 
 BOOST_FIXTURE_TEST_SUITE(pow_tests, BasicTestingSetup)
+
+BOOST_AUTO_TEST_CASE(viacoin_consensus_constants_red)
+{
+    BOOST_CHECK_EQUAL(MAX_BLOCK_SERIALIZED_SIZE, 240000U);
+    BOOST_CHECK_EQUAL(MAX_BLOCK_WEIGHT, 240000U);
+    BOOST_CHECK_EQUAL(MAX_BLOCK_SIGOPS_COST, 8000);
+    BOOST_CHECK_EQUAL(COINBASE_MATURITY, 3600);
+}
 
 /* Test calculation of next difficulty target with no constraints applying */
 BOOST_AUTO_TEST_CASE(get_next_work)
