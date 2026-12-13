@@ -146,6 +146,11 @@ sudo pacman -S qt6-wayland
 Common Build Commands
 ---------------------
 
+If this machine has ever run Viacoin Core 0.16, start every 30.x
+`viacoind`, `viacoin-qt` and `viacoin-cli` command with
+`-datadir=<new directory>`. Without it, 30.x uses the default `~/.viacoin`,
+which is the 0.16 data directory.
+
 ### Headless node (no GUI)
 
 ```bash
