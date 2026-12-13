@@ -45,6 +45,7 @@ from test_framework.messages import (
     msg_tx,
     ser_uint256,
     tx_from_hex,
+    uint256_from_compact,
 )
 from test_framework.p2p import (
     P2PInterface,
@@ -60,6 +61,7 @@ from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_not_equal,
     assert_equal,
+    assert_raises_rpc_error,
     softfork_active,
 )
 from test_framework.wallet import MiniWallet
@@ -416,7 +418,7 @@ class CompactBlocksTest(BitcoinTestFramework):
         for _ in range(num_transactions):
             tx = CTransaction()
             tx.vin.append(CTxIn(COutPoint(utxo[0], utxo[1]), b''))
-            tx.vout.append(CTxOut(utxo[2] - 1000, CScript([OP_TRUE, OP_DROP] * 15 + [OP_TRUE])))
+            tx.vout.append(CTxOut(utxo[2] - 10_000, CScript([OP_TRUE, OP_DROP] * 15 + [OP_TRUE])))
             utxo = [tx.txid_int, 0, tx.vout[0].nValue]
             block.vtx.append(tx)
 
@@ -643,6 +645,29 @@ class CompactBlocksTest(BitcoinTestFramework):
         with node.assert_debug_log(['getblocktxn with out-of-bounds tx indices']):
             bad_peer.send_without_ping(msg)
         bad_peer.wait_for_disconnect()
+
+    def test_header_pow(self):
+        node = self.nodes[0]
+        peer = node.add_p2p_connection(TestP2PConn())
+        block = self.build_block_on_tip(node)
+        valid_header = CBlockHeader(block)
+
+        # Keep the template's required difficulty and change only the nonce.
+        target = uint256_from_compact(block.nBits)
+        while block.pow_hash_int <= target:
+            block.nNonce += 1
+        compact = HeaderAndShortIDs()
+        compact.initialize_from_block(block, use_witness=True)
+        with node.assert_debug_log(["invalid header via cmpctblock"]):
+            peer.send_await_disconnect(msg_cmpctblock(compact.to_p2p()))
+        assert_raises_rpc_error(-5, "Block not found", node.getblockheader, block.hash_hex)
+
+        assert_raises_rpc_error(-25, "high-hash", node.submitheader, compact.header.serialize().hex())
+        assert_raises_rpc_error(-5, "Block not found", node.getblockheader, block.hash_hex)
+
+        peer = node.add_p2p_connection(TestP2PConn())
+        peer.send_and_ping(msg_headers([valid_header]))
+        assert_equal(node.getblockheader(valid_header.hash_hex)["confirmations"], -1)
 
     def test_low_work_compactblocks(self, test_node):
         # A compactblock with insufficient work won't get its header included
@@ -1024,6 +1049,9 @@ class CompactBlocksTest(BitcoinTestFramework):
 
         self.log.info("Testing high-bandwidth mode states via getpeerinfo...")
         self.test_highbandwidth_mode_states_via_getpeerinfo()
+
+        self.log.info("Testing proof of work for compact blocks, submitted headers and HEADERS...")
+        self.test_header_pow()
 
 
 if __name__ == '__main__':

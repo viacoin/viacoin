@@ -13,6 +13,9 @@ inline constexpr int START_REGTEST = 452608;
 
 inline constexpr int CHAIN_ID = 0x56;
 
+// Only proofs carried by parent headers count toward this limit.
+inline constexpr unsigned int MAX_AUXPOW_PARENT_DEPTH = 1;
+
 enum
 {
     BLOCK_VERSION_DEFAULT = (1 << 0),
