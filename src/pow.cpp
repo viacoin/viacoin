@@ -259,3 +259,8 @@ bool CheckProofOfWorkImpl(uint256 hash, unsigned int nBits, const Consensus::Par
 
     return true;
 }
+
+bool CheckBlockProofOfWork(const CBlockHeader& block, const Consensus::Params& params)
+{
+    return CheckProofOfWork(block.GetPoWHash(), block.nBits, params);
+}

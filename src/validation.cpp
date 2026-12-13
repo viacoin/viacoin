@@ -2347,45 +2347,91 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
     return fClean ? DISCONNECT_OK : DISCONNECT_UNCLEAN;
 }
 
-static unsigned int GetBlockScriptFlags(const CBlockIndex& block_index, const ChainstateManager& chainman)
-{
-    const Consensus::Params& consensusparams = chainman.GetConsensus();
+static constexpr unsigned int LOCKTIME_MEDIAN_TIME_PAST = (1U << 1);
 
-    // BIP16 didn't become active until Apr 1 2012 (on mainnet, and
-    // retroactively applied to testnet)
-    // However, only one historical block violated the P2SH rules (on both
-    // mainnet and testnet).
-    // Similarly, only one historical block violated the TAPROOT rules on
-    // mainnet.
-    // For simplicity, always leave P2SH+WITNESS+TAPROOT on except for the two
-    // violating blocks.
-    uint32_t flags{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT};
-    const auto it{consensusparams.script_flag_exceptions.find(*Assert(block_index.phashBlock))};
-    if (it != consensusparams.script_flag_exceptions.end()) {
-        flags = it->second;
+static bool IsCSVEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params, VersionBitsCache* versionbitscache = nullptr)
+{
+    const int nHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;
+    return nHeight >= params.nWitnessStartHeight ||
+           (versionbitscache != nullptr && DeploymentActiveAfter(pindexPrev, params, Consensus::DEPLOYMENT_VIACOIN_CSV, *versionbitscache));
+}
+
+static bool IsWitnessEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params, VersionBitsCache* versionbitscache = nullptr)
+{
+    const int nHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;
+    return nHeight >= params.nWitnessStartHeight ||
+           (versionbitscache != nullptr && DeploymentActiveAfter(pindexPrev, params, Consensus::DEPLOYMENT_VIACOIN_SEGWIT, *versionbitscache));
+}
+
+static unsigned int GetLockTimeFlags(const CBlockIndex* pindexPrev, const Consensus::Params& params, VersionBitsCache* versionbitscache = nullptr)
+{
+    unsigned int flags{0};
+    if (IsCSVEnabled(pindexPrev, params, versionbitscache)) {
+        flags |= LOCKTIME_MEDIAN_TIME_PAST;
+    }
+    return flags;
+}
+
+static unsigned int GetBlockScriptFlags(const CBlockIndex& block_index, const Consensus::Params& consensusparams, VersionBitsCache* versionbitscache)
+{
+    uint32_t flags{SCRIPT_VERIFY_NONE};
+
+    if (block_index.nHeight >= consensusparams.BIP16Height) {
+        flags |= SCRIPT_VERIFY_P2SH;
     }
 
-    // Enforce the DERSIG (BIP66) rule
-    if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_DERSIG)) {
+    if (block_index.nHeight >= consensusparams.BIP66Height) {
         flags |= SCRIPT_VERIFY_DERSIG;
     }
 
-    // Enforce CHECKLOCKTIMEVERIFY (BIP65)
-    if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_CLTV)) {
+    if (block_index.nHeight >= consensusparams.BIP65Height) {
         flags |= SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY;
     }
 
-    // Enforce CHECKSEQUENCEVERIFY (BIP112)
-    if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_CSV)) {
+    if (IsCSVEnabled(block_index.pprev, consensusparams, versionbitscache)) {
         flags |= SCRIPT_VERIFY_CHECKSEQUENCEVERIFY;
     }
 
-    // Enforce BIP147 NULLDUMMY (activated simultaneously with segwit)
-    if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_SEGWIT)) {
+    if (IsWitnessEnabled(block_index.pprev, consensusparams, versionbitscache)) {
+        flags |= SCRIPT_VERIFY_WITNESS;
         flags |= SCRIPT_VERIFY_NULLDUMMY;
     }
 
     return flags;
+}
+
+static unsigned int GetBlockScriptFlags(const CBlockIndex& block_index, const ChainstateManager& chainman)
+{
+    return GetBlockScriptFlags(block_index, chainman.GetConsensus(), &chainman.m_versionbitscache);
+}
+
+
+namespace validation_tests {
+unsigned int GetBlockScriptFlagsForTest(const CBlockIndex& block_index, const ChainstateManager& chainman)
+{
+    return GetBlockScriptFlags(block_index, chainman);
+}
+
+unsigned int GetBlockScriptFlagsForTest(const CBlockIndex& block_index, const Consensus::Params& params, VersionBitsCache& versionbitscache)
+{
+    return GetBlockScriptFlags(block_index, params, &versionbitscache);
+}
+
+bool IsWitnessEnabledForTest(const CBlockIndex* pindexPrev, const Consensus::Params& params)
+{
+    return IsWitnessEnabled(pindexPrev, params);
+}
+
+bool IsWitnessEnabledForTest(const CBlockIndex* pindexPrev, const Consensus::Params& params, VersionBitsCache* versionbitscache)
+{
+    return IsWitnessEnabled(pindexPrev, params, versionbitscache);
+}
+
+unsigned int GetLockTimeFlagsForTest(const CBlockIndex* pindexPrev, const Consensus::Params& params, VersionBitsCache* versionbitscache)
+{
+    return GetLockTimeFlags(pindexPrev, params, versionbitscache);
+}
+
 }
 
 
@@ -2568,7 +2614,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     // Enforce BIP68 (sequence locks)
     int nLockTimeFlags = 0;
-    if (DeploymentActiveAt(*pindex, m_chainman, Consensus::DEPLOYMENT_CSV)) {
+    if (IsCSVEnabled(pindex->pprev, m_chainman.GetConsensus(), &m_chainman.m_versionbitscache)) {
         nLockTimeFlags |= LOCKTIME_VERIFY_SEQUENCE;
     }
 
@@ -3895,7 +3941,7 @@ void ChainstateManager::ReceivedBlockTransactions(const CBlock& block, CBlockInd
     pindexNew->nDataPos = pos.nPos;
     pindexNew->nUndoPos = 0;
     pindexNew->nStatus |= BLOCK_HAVE_DATA;
-    if (DeploymentActiveAt(*pindexNew, *this, Consensus::DEPLOYMENT_SEGWIT)) {
+    if (ViacoinSegwitActiveAt(*pindexNew, *this)) {
         pindexNew->nStatus |= BLOCK_OPT_WITNESS;
     }
     pindexNew->RaiseValidity(BLOCK_VALID_TRANSACTIONS);
@@ -3941,10 +3987,22 @@ void ChainstateManager::ReceivedBlockTransactions(const CBlock& block, CBlockInd
 static bool CheckBlockHeader(const CBlockHeader& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true)
 {
     // Check proof of work matches claimed amount
-    if (fCheckPOW && !CheckProofOfWork(block.GetHash(), block.nBits, consensusParams))
+    if (fCheckPOW && !CheckBlockProofOfWork(block, consensusParams))
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "high-hash", "proof of work failed");
 
     return true;
+}
+
+static bool CheckBlockHeaderForGenesis(const CBlockHeader& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true)
+{
+    // For Viacoin: the genesis block's scrypt PoW hash is implicitly validated by
+    // the assert(consensus.hashGenesisBlock == genesis.GetHash()) in chainparams.
+    // Skip PoW check for the genesis block to avoid re-verifying scrypt at runtime,
+    // since GetHash() (SHA256d) differs from GetPoWHash() (scrypt) for Viacoin.
+    if (block.GetHash() == consensusParams.hashGenesisBlock) {
+        return true;
+    }
+    return CheckBlockHeader(block, state, consensusParams, fCheckPOW);
 }
 
 static bool CheckMerkleRoot(const CBlock& block, BlockValidationState& state)
@@ -4037,7 +4095,7 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
 
     // Check that the header is valid (particularly PoW).  This is mostly
     // redundant with the call in AcceptBlockHeader.
-    if (!CheckBlockHeader(block, state, consensusParams, fCheckPOW))
+    if (!CheckBlockHeaderForGenesis(block, state, consensusParams, fCheckPOW))
         return false;
 
     // Signet only: check block solution
@@ -4099,7 +4157,7 @@ void ChainstateManager::UpdateUncommittedBlockStructures(CBlock& block, const CB
 {
     int commitpos = GetWitnessCommitmentIndex(block);
     static const std::vector<unsigned char> nonce(32, 0x00);
-    if (commitpos != NO_WITNESS_COMMITMENT && DeploymentActiveAfter(pindexPrev, *this, Consensus::DEPLOYMENT_SEGWIT) && !block.vtx[0]->HasWitness()) {
+    if (commitpos != NO_WITNESS_COMMITMENT && ViacoinSegwitActiveAfter(pindexPrev, *this) && !block.vtx[0]->HasWitness()) {
         CMutableTransaction tx(*block.vtx[0]);
         tx.vin[0].scriptWitness.stack.resize(1);
         tx.vin[0].scriptWitness.stack[0] = nonce;
@@ -4137,7 +4195,7 @@ std::vector<unsigned char> ChainstateManager::GenerateCoinbaseCommitment(CBlock&
 bool HasValidProofOfWork(const std::vector<CBlockHeader>& headers, const Consensus::Params& consensusParams)
 {
     return std::all_of(headers.cbegin(), headers.cend(),
-            [&](const auto& header) { return CheckProofOfWork(header.GetHash(), header.nBits, consensusParams);});
+            [&](const auto& header) { return CheckBlockProofOfWork(header, consensusParams); });
 }
 
 bool IsBlockMutated(const CBlock& block, bool check_witness_root)
@@ -4226,10 +4284,10 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
         return state.Invalid(BlockValidationResult::BLOCK_TIME_FUTURE, "time-too-new", "block timestamp too far in the future");
     }
 
-    // Reject blocks with outdated version
-    if ((block.nVersion < 2 && DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_HEIGHTINCB)) ||
-        (block.nVersion < 3 && DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_DERSIG)) ||
-        (block.nVersion < 4 && DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_CLTV))) {
+    const int32_t block_version = block.nVersion & 0xFF;
+    if (((block_version < VERSIONBITS_TOP_BITS) && block_version < 3 && nHeight >= consensusParams.BIP65Height) ||
+        ((block_version < VERSIONBITS_TOP_BITS) && block_version < 4 && nHeight >= consensusParams.BIP66Height) ||
+        ((block_version < VERSIONBITS_TOP_BITS) && block_version < 5 && nHeight >= consensusParams.BlockVer5Height)) {
             return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, strprintf("bad-version(0x%08x)", block.nVersion),
                                  strprintf("rejected nVersion=0x%08x block", block.nVersion));
     }
@@ -4249,7 +4307,7 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
 
     // Enforce BIP113 (Median Time Past).
     bool enforce_locktime_median_time_past{false};
-    if (DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_CSV)) {
+    if (GetLockTimeFlags(pindexPrev, chainman.GetConsensus(), &chainman.m_versionbitscache) != 0) {
         assert(pindexPrev != nullptr);
         enforce_locktime_median_time_past = true;
     }
@@ -4266,7 +4324,12 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     }
 
     // Enforce rule that the coinbase starts with serialized block height
-    if (DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_HEIGHTINCB))
+    // Viacoin: BIP34 is active from height 0 (BIP34Height=0), but the nVersion>=2
+    // guard from the original BIP34 implementation must be preserved so that
+    // version-1 genesis blocks are exempt — the genesis coinbase does not embed
+    // the block height.  Bitcoin Core's 30.x refactor dropped the nVersion check
+    // because Bitcoin's BIP34Height=227931 makes it redundant there.
+    if (block.nVersion >= 2 && DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_HEIGHTINCB))
     {
         CScript expect = CScript() << nHeight;
         if (block.vtx[0]->vin[0].scriptSig.size() < expect.size() ||
@@ -4283,7 +4346,7 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     // * There must be at least one output whose scriptPubKey is a single 36-byte push, the first 4 bytes of which are
     //   {0xaa, 0x21, 0xa9, 0xed}, and the following 32 bytes are SHA256^2(witness root, witness reserved value). In case there are
     //   multiple, the last one is used.
-    if (!CheckWitnessMalleation(block, DeploymentActiveAfter(pindexPrev, chainman, Consensus::DEPLOYMENT_SEGWIT), state)) {
+    if (!CheckWitnessMalleation(block, ViacoinSegwitActiveAfter(pindexPrev, chainman), state)) {
         return false;
     }
 
@@ -4952,7 +5015,7 @@ bool Chainstate::NeedsRedownload() const
     // At and above m_params.SegwitHeight, segwit consensus rules must be validated
     CBlockIndex* block{m_chain.Tip()};
 
-    while (block != nullptr && DeploymentActiveAt(*block, m_chainman, Consensus::DEPLOYMENT_SEGWIT)) {
+    while (block != nullptr && ViacoinSegwitActiveAt(*block, m_chainman)) {
         if (!(block->nStatus & BLOCK_OPT_WITNESS)) {
             // block is insufficiently validated for a segwit client
             return true;
@@ -6047,7 +6110,7 @@ util::Result<void> ChainstateManager::PopulateAndValidateSnapshot(
 
         // Fake BLOCK_OPT_WITNESS so that Chainstate::NeedsRedownload()
         // won't ask for -reindex on startup.
-        if (DeploymentActiveAt(*index, *this, Consensus::DEPLOYMENT_SEGWIT)) {
+        if (ViacoinSegwitActiveAt(*index, *this)) {
             index->nStatus |= BLOCK_OPT_WITNESS;
         }
 
