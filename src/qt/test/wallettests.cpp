@@ -38,6 +38,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
 #include <QObject>
 #include <QPushButton>
 #include <QTimer>
@@ -307,6 +308,9 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet)
     // Check Request Payment button
     ReceiveCoinsDialog receiveCoinsDialog(platformStyle.get());
     receiveCoinsDialog.setModel(&walletModel);
+    QComboBox* addressType = receiveCoinsDialog.findChild<QComboBox*>("addressType");
+    QCOMPARE(addressType->count(), 3);
+    QCOMPARE(addressType->findData(static_cast<int>(OutputType::BECH32M)), -1);
     RecentRequestsTableModel* requestTableModel = walletModel.getRecentRequestsTableModel();
 
     // Label input

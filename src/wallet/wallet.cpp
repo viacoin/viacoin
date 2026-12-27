@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <wallet/viacoin/taproot.h>
 #include <wallet/wallet.h>
 
 #include <bitcoin-build-config.h> // IWYU pragma: keep
@@ -1698,6 +1699,7 @@ bool CWallet::CanGetAddresses(bool internal) const
     LOCK(cs_wallet);
     if (m_spk_managers.empty()) return false;
     for (OutputType t : OUTPUT_TYPES) {
+        if (!WalletOutputTypeEnabled(this, t)) continue;
         auto spk_man = GetScriptPubKeyMan(t, internal);
         if (spk_man && spk_man->CanGetAddresses(internal)) {
             return true;
@@ -2248,7 +2250,7 @@ OutputType CWallet::TransactionChangeType(const std::optional<OutputType>& chang
         }
     }
 
-    const bool has_bech32m_spkman(GetScriptPubKeyMan(OutputType::BECH32M, /*internal=*/true));
+    const bool has_bech32m_spkman(WalletTaprootEnabled(this) && GetScriptPubKeyMan(OutputType::BECH32M, /*internal=*/true));
     if (has_bech32m_spkman && any_tr) {
         // Currently tr is the only type supported by the BECH32M spkman
         return OutputType::BECH32M;
@@ -2529,6 +2531,7 @@ bool CWallet::TopUpKeyPool(unsigned int kpSize)
 util::Result<CTxDestination> CWallet::GetNewDestination(const OutputType type, const std::string label)
 {
     LOCK(cs_wallet);
+    if (!WalletOutputTypeEnabled(this, type)) return util::Error{TaprootAddressError()};
     auto spk_man = GetScriptPubKeyMan(type, /*internal=*/false);
     if (!spk_man) {
         return util::Error{strprintf(_("Error: No %s addresses available."), FormatOutputType(type))};
@@ -2608,6 +2611,7 @@ std::set<std::string> CWallet::ListAddrBookLabels(const std::optional<AddressPur
 
 util::Result<CTxDestination> ReserveDestination::GetReservedDestination(bool internal)
 {
+    if (!WalletOutputTypeEnabled(pwallet, type)) return util::Error{TaprootAddressError()};
     m_spk_man = pwallet->GetScriptPubKeyMan(type, internal);
     if (!m_spk_man) {
         return util::Error{strprintf(_("Error: No %s addresses available."), FormatOutputType(type))};
@@ -3567,6 +3571,16 @@ void CWallet::SetupDescriptorScriptPubKeyMans(WalletBatch& batch, const CExtKey&
     AssertLockHeld(cs_wallet);
     for (bool internal : {false, true}) {
         for (OutputType t : OUTPUT_TYPES) {
+            if (!WalletOutputTypeEnabled(this, t)) {
+                // Encrypting an older wallet replaces its active key, so its Taproot descriptor stays only for existing coins.
+                if (GetScriptPubKeyMan(t, internal)) {
+                    if (!batch.EraseActiveScriptPubKeyMan(static_cast<uint8_t>(t), internal)) {
+                        throw std::runtime_error(std::string(__func__) + ": erasing active ScriptPubKeyMan id failed");
+                    }
+                    (internal ? m_internal_spk_managers : m_external_spk_managers).erase(t);
+                }
+                continue;
+            }
             SetupDescriptorScriptPubKeyMan(batch, master_key, t, internal);
         }
     }
@@ -3626,6 +3640,7 @@ void CWallet::SetupDescriptorScriptPubKeyMans()
                     continue;
                 }
                 OutputType t =  *desc->GetOutputType();
+                if (!WalletOutputTypeEnabled(this, t)) continue;
                 auto spk_manager = std::unique_ptr<ExternalSignerScriptPubKeyMan>(new ExternalSignerScriptPubKeyMan(*this, m_keypool_size));
                 spk_manager->SetupDescriptor(batch, std::move(desc));
                 uint256 id = spk_manager->GetID();

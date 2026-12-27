@@ -7,7 +7,7 @@
 from test_framework.descriptors import descsum_create
 from test_framework.psbt import PSBT, PSBT_IN_SHA256
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 
 
 TPRVS = [
@@ -226,18 +226,22 @@ class WalletMiniscriptTest(BitcoinTestFramework):
         )[0]["success"]
 
         self.log.info("Testing we derive new addresses for it")
-        addr_type = "bech32m" if desc.startswith("tr(") else "bech32"
-        assert_equal(
-            self.ms_wo_wallet.getnewaddress(address_type=addr_type),
-            self.funder.deriveaddresses(desc, 0)[0],
-        )
-        assert_equal(
-            self.ms_wo_wallet.getnewaddress(address_type=addr_type),
-            self.funder.deriveaddresses(desc, 1)[1],
-        )
+        if desc.startswith("tr("):
+            # The wallet tracks Taproot addresses but does not hand them out while Taproot is not active.
+            assert_raises_rpc_error(-4, "Taproot is not active", self.ms_wo_wallet.getnewaddress, address_type="bech32m")
+            addr = self.funder.deriveaddresses(desc, 2)[2]
+        else:
+            assert_equal(
+                self.ms_wo_wallet.getnewaddress(address_type="bech32"),
+                self.funder.deriveaddresses(desc, 0)[0],
+            )
+            assert_equal(
+                self.ms_wo_wallet.getnewaddress(address_type="bech32"),
+                self.funder.deriveaddresses(desc, 1)[1],
+            )
+            addr = self.ms_wo_wallet.getnewaddress()
 
         self.log.info("Testing we detect funds sent to one of them")
-        addr = self.ms_wo_wallet.getnewaddress()
         txid = self.funder.sendtoaddress(addr, 0.01)
         self.wait_until(
             lambda: len(self.ms_wo_wallet.listunspent(minconf=0, addresses=[addr])) == 1
@@ -265,8 +269,8 @@ class WalletMiniscriptTest(BitcoinTestFramework):
         assert res[0]["success"], res
 
         self.log.info("Generating an address for it and testing it detects funds")
-        addr_type = "bech32m" if is_taproot else "bech32"
-        addr = self.ms_sig_wallet.getnewaddress(address_type=addr_type)
+        # The wallet spends from Taproot addresses but does not hand them out while Taproot is not active.
+        addr = self.funder.deriveaddresses(desc, 0)[0] if is_taproot else self.ms_sig_wallet.getnewaddress(address_type="bech32")
         txid = self.funder.sendtoaddress(addr, 0.01)
         self.wait_until(lambda: txid in self.funder.getrawmempool())
         self.funder.generatetoaddress(1, self.funder.getnewaddress())

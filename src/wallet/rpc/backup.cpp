@@ -20,6 +20,7 @@
 #include <util/time.h>
 #include <util/translation.h>
 #include <wallet/rpc/util.h>
+#include <wallet/viacoin/taproot.h>
 #include <wallet/wallet.h>
 
 #include <cstdint>
@@ -221,6 +222,9 @@ static UniValue ProcessDescriptorImport(CWallet& wallet, const UniValue& data, c
             throw JSONRPCError(RPC_WALLET_ERROR, "Cannot import private keys to a wallet with private keys disabled");
         }
 
+        // A backup may hold the only keys of existing Taproot coins, so import it without creating new addresses.
+        const bool keep_inactive = active && !keys.keys.empty() && parsed_descs.at(0)->GetOutputType() == OutputType::BECH32M && !WalletTaprootEnabled(&wallet);
+
         for (size_t j = 0; j < parsed_descs.size(); ++j) {
             auto parsed_desc = std::move(parsed_descs[j]);
             bool desc_internal = internal.has_value() && internal.value();
@@ -270,7 +274,7 @@ static UniValue ProcessDescriptorImport(CWallet& wallet, const UniValue& data, c
             auto& spk_manager = spk_manager_res.value().get();
 
             // Set descriptor as active if necessary
-            if (active) {
+            if (active && !keep_inactive) {
                 if (!w_desc.descriptor->GetOutputType()) {
                     warnings.push_back("Unknown output type, cannot set descriptor to active.");
                 } else {
@@ -283,6 +287,9 @@ static UniValue ProcessDescriptorImport(CWallet& wallet, const UniValue& data, c
             }
         }
 
+        if (keep_inactive) {
+            warnings.push_back("Taproot is not active. The descriptor was imported as inactive, so the wallet can show and spend its coins but creates no new addresses from it.");
+        }
         result.pushKV("success", UniValue(true));
     } catch (const UniValue& e) {
         result.pushKV("success", UniValue(false));

@@ -48,3 +48,10 @@ The `getblocktemplate` RPC code needs to be patched to ignore not being connecte
 to any peers, and to ignore the IBD status check.
 
 On macOS use `faketime "@$t"` instead.
+
+## wallet_30_2_1.dump
+
+A default regtest wallet with throwaway keys, made by the released Viacoin Core
+30.2.1 on an empty chain with `-keypool=1` and written with `viacoin-wallet dump`.
+`wallet_taproot_inactive.py` uses it as a wallet that already has Taproot
+descriptors.

@@ -15,6 +15,7 @@
 #include <wallet/fees.h>
 #include <wallet/receive.h>
 #include <wallet/spend.h>
+#include <wallet/viacoin/bumpchange.h>
 #include <wallet/wallet.h>
 
 namespace wallet {
@@ -115,12 +116,13 @@ static feebumper::Result CheckFeeRate(const CWallet& wallet, const CMutableTrans
     return feebumper::Result::OK;
 }
 
-static CFeeRate EstimateFeeRate(const CWallet& wallet, const CWalletTx& wtx, const CAmount old_fee, const CCoinControl& coin_control)
+static CFeeRate EstimateFeeRate(const CWallet& wallet, const CWalletTx& wtx, const CAmount old_fee, const CCoinControl& coin_control, const int64_t saved_size)
 {
     // Get the fee rate of the original transaction. This is calculated from
     // the tx fee/vsize, so it may have been rounded down. Add 1 satoshi to the
     // result.
-    int64_t txSize = GetVirtualTransactionSize(*(wtx.tx));
+    // Smaller change must still leave a total fee above the original one.
+    int64_t txSize = GetVirtualTransactionSize(*(wtx.tx)) - saved_size;
     CFeeRate feerate(old_fee, txSize);
     feerate += CFeeRate(1);
 
@@ -247,7 +249,7 @@ Result CreateRateBumpTransaction(CWallet& wallet, const Txid& txid, const CCoinC
     // outputs with its contents, otherwise use original outputs.
     std::vector<CRecipient> recipients;
     CAmount new_outputs_value = 0;
-    const auto& txouts = outputs.empty() ? wtx.tx->vout : outputs;
+    auto txouts = outputs.empty() ? wtx.tx->vout : outputs;
     for (size_t i = 0; i < txouts.size(); ++i) {
         const CTxOut& output = txouts.at(i);
         CTxDestination dest;
@@ -259,6 +261,16 @@ Result CreateRateBumpTransaction(CWallet& wallet, const Txid& txid, const CCoinC
             recipients.push_back(recipient);
         }
         new_outputs_value += output.nValue;
+    }
+
+    int64_t saved_size{0};
+    if (outputs.empty()) {
+        const auto res = PrepareBumpChange(wallet, new_coin_control.destChange, txouts, recipients, original_change_index.has_value());
+        if (!res) {
+            errors.push_back(util::ErrorString(res));
+            return Result::WALLET_ERROR;
+        }
+        saved_size = *res;
     }
 
     // If no recipients, means that we are sending coins to a change address
@@ -292,7 +304,7 @@ Result CreateRateBumpTransaction(CWallet& wallet, const Txid& txid, const CCoinC
         }
     } else {
         // The user did not provide a feeRate argument
-        new_coin_control.m_feerate = EstimateFeeRate(wallet, wtx, old_fee, new_coin_control);
+        new_coin_control.m_feerate = EstimateFeeRate(wallet, wtx, old_fee, new_coin_control, saved_size);
     }
 
     // Fill in required inputs we are double-spending(all of them)

@@ -355,7 +355,7 @@ class WalletV3Test(BitcoinTestFramework):
         tx = CTransaction()
         tx.version = 3 # make this a truc tx
         # increase tx weight almost to the max truc size
-        self.bulk_tx(tx, 5, TRUC_MAX_VSIZE - 100)
+        self.bulk_tx(tx, 5, TRUC_MAX_VSIZE - 88)
 
         assert_raises_rpc_error(
             -4,
@@ -378,7 +378,7 @@ class WalletV3Test(BitcoinTestFramework):
         tx = CTransaction()
         tx.version = 3
 
-        self.bulk_tx(tx, 5, TRUC_CHILD_MAX_VSIZE - 100)
+        self.bulk_tx(tx, 5, TRUC_CHILD_MAX_VSIZE - 88)
 
         assert_raises_rpc_error(
             -4,
