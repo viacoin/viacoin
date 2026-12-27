@@ -1,7 +1,7 @@
-# Upgrade Viacoin Core 0.16 to 30.2.1
+# Upgrade Viacoin Core 0.16 to 30.2.2
 
-**Back up your wallet and rename the old data folder before starting 30.2.1.**
-Otherwise, 30.2.1 can open your 0.16 folder.
+**Back up your wallet and rename the old data folder before starting 30.2.2.**
+Otherwise, 30.2.2 can open your 0.16 folder.
 
 These steps assume you can spend VIA from one 0.16 wallet named `wallet.dat` in the default folder.
 You'll use the wallet window (`viacoin-qt`), download the blockchain again and convert a copy. Your VIA stays where it is.
@@ -47,7 +47,7 @@ Stop if 0.16 didn't shut down cleanly, the backup failed or the file is missing 
 **Stop if the new name is already in use.** Don't merge or replace folders.
 
 Rename only the last folder, `Viacoin` on Windows and macOS or `.viacoin` on Linux.
-Leave it in the same place with everything inside. This keeps 30.2.1 from opening the old folder by default.
+Leave it in the same place with everything inside. This keeps 30.2.2 from opening the old folder by default.
 
 | System | Before | After |
 | --- | --- | --- |
@@ -68,9 +68,9 @@ Leave the old block files in the renamed folder. Don't copy them into the new in
 
 ## 4. Download the blockchain
 
-On Windows, check `%LOCALAPPDATA%\Viacoin` first. If that folder already exists, stop before opening 30.2.1.
+On Windows, check `%LOCALAPPDATA%\Viacoin` first. If that folder already exists, stop before opening 30.2.2.
 
-1. Install and open [Viacoin Core 30.2.1](https://github.com/viacoin/viacoin/releases/tag/v30.2.1).
+1. Install and open [Viacoin Core 30.2.2](https://github.com/viacoin/viacoin/releases/tag/v30.2.2).
    On the welcome screen, select **Use the default data directory**.
 2. Make sure **Limit block chain storage to** is unchecked so your wallet can scan old transactions.
    Check that you have room for the full download before clicking **OK**.
@@ -82,7 +82,7 @@ On Windows, check `%LOCALAPPDATA%\Viacoin` first. If that folder already exists,
 
 ## 5. Migrate a copy
 
-1. Leave 30.2.1 open. In your file manager, open `wallets` inside the new data folder.
+1. Leave 30.2.2 open. In your file manager, open `wallets` inside the new data folder.
    If `Personal`, `Personal_watchonly` or `Personal_solvables` already exists, stop before copying anything.
    Otherwise, create an empty folder named `Personal`. This will be your wallet name. Skip **Create Wallet**.
 2. Copy `wallet.dat` from your backup drive into `Personal`. Keep the backup on the drive.
@@ -104,11 +104,11 @@ No restart is needed. **Open Wallet** and **Restore Wallet** cannot convert a 0.
    `Personal_solvables` holds payment scripts your old wallet knew but did not watch.
 3. For each wallet, choose **File → Backup Wallet**. Use a different filename on your backup drive each time.
    Wait for **Backup Successful**. Keep the 0.16 backup and renamed folder.
-4. Quit and reopen 30.2.1. Sometimes only the extra wallets reopen.
+4. Quit and reopen 30.2.2. Sometimes only the extra wallets reopen.
    If **Personal** is missing, choose **File → Open Wallet → Personal** and check the balance again.
 
 **If migration fails or anything is missing**, stop before sending VIA. Keep your old folder, your backups and any `.legacy.bak` file in `wallets`.
-The automatic backup is still a 0.16 wallet. **Restore Wallet** cannot open it in 30.2.1.
+The automatic backup is still a 0.16 wallet. **Restore Wallet** cannot open it in 30.2.2.
 If you only have private keys, a text export or a seed phrase, see [key recovery](viacoin-key-recovery.md).
 Ask for help at <https://github.com/viacoin/viacoin/issues> with the error message. Remove personal details first.
 Never send anyone your wallet, key export, passphrase or a screenshot of the console.
@@ -118,7 +118,7 @@ Never send anyone your wallet, key export, passphrase or a screenshot of the con
 For each running 0.16 wallet, use `backupwallet` with a new filename on a private drive outside the data folder.
 Check the backup. Stop 0.16, wait for it to exit and rename its data folder.
 
-Start 30.2.1 `viacoind` with a fresh data directory and pruning disabled.
+Start 30.2.2 `viacoind` with a fresh data directory and pruning disabled.
 If you specify `-datadir`, create the empty directory first and pass the same path to `viacoin-cli`.
 If you use `-walletdir`, create an empty directory first and pass its absolute path to `viacoind` at startup.
 Wait for sync to finish. If you have no wallet, stop here.
@@ -135,5 +135,5 @@ Record `backup_path` and all wallet names. Select each with `-rpcwallet` for `ge
 After restart, check `viacoin-cli listwallets`. If `Personal` is missing, run `viacoin-cli loadwallet Personal true`.
 
 **To help the network**, you can accept incoming connections on TCP port 5223 on Viacoin mainnet.
-By default, 30.2.1 asks your router to open this port using PCP or NAT-PMP.
+By default, 30.2.2 asks your router to open this port using PCP or NAT-PMP.
 If your router doesn't support either, you can forward TCP port 5223 to your computer in the router settings.
