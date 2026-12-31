@@ -15,6 +15,14 @@
 #include <streams.h>
 #include <test/util/setup_common.h>
 
+#include <consensus/consensus.h>
+#include <consensus/merkle.h>
+#include <consensus/validation.h>
+#include <node/blockstorage.h>
+#include <pow.h>
+#include <test/util/mining.h>
+#include <validation.h>
+
 #include <boost/test/unit_test.hpp>
 
 #include <span>
@@ -297,6 +305,71 @@ BOOST_AUTO_TEST_CASE(disk_block_index_roundtrip_does_not_include_auxpow)
     // The nVersion still carries the auxpow bit, but the auxpow field no longer exists.
     BOOST_CHECK(restored.IsAuxPow()); // nVersion bit survives
     BOOST_CHECK_EQUAL(restored.nVersion, header.nVersion);
+}
+
+// Anyone relaying a block can enlarge the parent's coinbase witness without changing either block hash.
+BOOST_FIXTURE_TEST_CASE(viacoin_padded_proof_preserves_header, RegTestingSetup)
+{
+    auto& chainman{*m_node.chainman};
+    const auto& consensus{chainman.GetConsensus()};
+    CBlock block{*CreateBlockChain(1, chainman.GetParams()).at(0)};
+    {
+        LOCK(cs_main);
+        chainman.GenerateCoinbaseCommitment(block, chainman.ActiveTip());
+    }
+    block.hashMerkleRoot = BlockMerkleRoot(block);
+    block.nVersion = MakeBaseAuxpowHeader().nVersion;
+
+    // A parent block that commits to this block, mined at the regtest limit.
+    CMutableTransaction coinbase;
+    coinbase.vin.resize(1);
+    coinbase.vout.resize(1);
+    const auto hash{block.GetHash()};
+    std::vector<unsigned char> commitment{0xfa, 0xbe, 'm', 'm'};
+    commitment.insert(commitment.end(), std::make_reverse_iterator(hash.end()), std::make_reverse_iterator(hash.begin()));
+    commitment.insert(commitment.end(), {1, 0, 0, 0, 0, 0, 0, 0});
+    coinbase.vin[0].scriptSig = CScript() << commitment;
+    const auto with_padding{[&](size_t size) {
+        auto copy{std::make_shared<CBlock>(block)};
+        auto parent{coinbase};
+        if (size) parent.vin[0].scriptWitness.stack.emplace_back(size);
+        auto proof{std::make_unique<CAuxPow>()};
+        proof->tx = MakeTransactionRef(parent);
+        proof->parentBlockHeader.nVersion = 1;
+        proof->parentBlockHeader.hashMerkleRoot = proof->tx->GetHash().ToUint256();
+        while (!CheckProofOfWork(proof->GetParentBlockHash(), block.nBits, consensus)) ++proof->parentBlockHeader.nNonce;
+        copy->auxpow = std::move(proof);
+        return copy;
+    }};
+    const auto honest{with_padding(0)};
+    BOOST_REQUIRE(CheckBlockProofOfWork(*honest, consensus));
+
+    LOCK(cs_main);
+    // Regtest starts merged mining far above genesis, so index the header directly.
+    CBlockIndex* entry{chainman.m_blockman.AddToBlockIndex(*honest, chainman.m_best_header)};
+    const auto status{entry->nStatus};
+    const auto submit{[&](const std::shared_ptr<CBlock>& copy) EXCLUSIVE_LOCKS_REQUIRED(cs_main) {
+        BlockValidationState state;
+        BOOST_CHECK(copy->GetHash() == hash);
+        BOOST_CHECK(CheckBlockProofOfWork(*copy, consensus));
+        chainman.AcceptBlock(copy, state, nullptr, /*fRequested=*/true, nullptr, nullptr, /*min_pow_checked=*/true);
+        return state;
+    }};
+
+    // Room left for the proof before the size without witnesses alone breaks the limit.
+    const size_t room{MAX_BLOCK_WEIGHT / WITNESS_SCALE_FACTOR - GetSerializeSize(TX_NO_WITNESS(*honest)) - 10};
+    const auto heavy{with_padding(room)};
+    BOOST_REQUIRE_LE(GetSerializeSize(TX_NO_WITNESS(*heavy)) * WITNESS_SCALE_FACTOR, MAX_BLOCK_WEIGHT);
+    BOOST_REQUIRE_GT(GetBlockWeight(*heavy), MAX_BLOCK_WEIGHT);
+    for (const auto& [copy, reason] : {std::pair{heavy, "bad-blk-weight"}, std::pair{with_padding(room + 100), "bad-blk-length"}}) {
+        const auto state{submit(copy)};
+        BOOST_CHECK_EQUAL(state.GetRejectReason(), reason);
+        BOOST_CHECK_EQUAL(entry->nStatus, status);
+    }
+
+    BOOST_CHECK(submit(honest).IsValid());
+    BOOST_CHECK(entry->nStatus & BLOCK_HAVE_DATA);
+
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -4401,7 +4401,11 @@ static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& stat
     // the block hash, so we couldn't mark the block as permanently
     // failed).
     if (GetBlockWeight(block) > MAX_BLOCK_WEIGHT) {
-        return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-weight", strprintf("%s : weight limit failed", __func__));
+        // The block hash leaves out the merged-mining proof, and a relaying peer can enlarge the parent's coinbase witness.
+        // A block that fits without its proof must stay valid for a correct copy.
+        const int64_t proof_weight{block.auxpow ? int64_t(::GetSerializeSize(*block.auxpow)) * WITNESS_SCALE_FACTOR : 0};
+        const bool fits_without_proof{GetBlockWeight(block) - proof_weight <= MAX_BLOCK_WEIGHT};
+        return state.Invalid(fits_without_proof ? BlockValidationResult::BLOCK_MUTATED : BlockValidationResult::BLOCK_CONSENSUS, "bad-blk-weight", strprintf("%s : weight limit failed", __func__));
     }
 
     return true;
