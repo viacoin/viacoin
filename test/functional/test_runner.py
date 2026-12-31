@@ -81,6 +81,7 @@ TEST_FRAMEWORK_UNIT_TESTS = 'feature_framework_unit_tests.py'
 EXTENDED_SCRIPTS = [
     # These tests are not run by default.
     # Longest test should go first, to favor running tests in parallel
+    'mining_getauxblock.py --activation',
     'p2p_viacoin_padded_proof.py',
     'feature_pruning.py',
     'feature_dbcrash.py',
@@ -100,6 +101,7 @@ BASE_SCRIPTS = [
     'p2p_node_network_limited.py --v1transport',
     'p2p_node_network_limited.py --v2transport',
     # vv Tests less than 2m vv
+    'mining_getauxblock.py',
     'mining_getblocktemplate_longpoll.py',
     'p2p_segwit.py',
     'feature_maxuploadtarget.py',

@@ -5,10 +5,14 @@
 
 #include <bitcoin-build-config.h> // IWYU pragma: keep
 
+#include <addresstype.h>
+#include <arith_uint256.h>
 #include <auxpow/auxpow.h>
+#include <auxpow/consensus.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <chainparamsbase.h>
+#include <common/args.h>
 #include <common/system.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
@@ -45,7 +49,10 @@
 #include <validation.h>
 #include <validationinterface.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <deque>
+#include <ios>
 #include <map>
 #include <memory>
 
@@ -1045,38 +1052,34 @@ protected:
     }
 };
 
-static RPCHelpMan getauxblock()
-{
-    return RPCHelpMan{
-        "getauxblock",
-        "Create or submit AuxPoW work for merged mining.\n",
-        {
-            {"hash", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "Block hash returned by a prior getauxblock call."},
-            {"auxpow", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "Serialized AuxPoW payload for the block hash."},
-        },
-        {
-            RPCResult{"When requesting work", RPCResult::Type::OBJ, "", "",
-            {
-                {RPCResult::Type::STR_HEX, "target", "Parent block target"},
-                {RPCResult::Type::STR_HEX, "hash", "AuxPoW block hash"},
-                {RPCResult::Type::NUM, "chainid", "Viacoin chain id"},
-            }},
-            RPCResult{"When submitting work", RPCResult::Type::STR, "", "BIP22-style submission result string"},
-        },
-        RPCExamples{
-            HelpExampleCli("getauxblock", "") +
-            HelpExampleCli("getauxblock", "\"hash\" \"auxpow\"") +
-            HelpExampleRpc("getauxblock", "\"hash\", \"auxpow\"")
-        },
-        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
-{
-    NodeContext& node = EnsureAnyNodeContext(request.context);
-    ChainstateManager& chainman = EnsureChainman(node);
-    Mining& miner = EnsureMining(node);
+// Work handed out by getauxblock for the current tip.
+static std::deque<std::shared_ptr<const CBlock>> g_aux_work GUARDED_BY(cs_main);
 
+static CScript AuxMiningScript(const ArgsManager& args, bool witness_active)
+{
+    const auto address{args.GetArg("-auxminingaddr")};
+    if (!address || address->empty()) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Set -auxminingaddr to a Viacoin payout address before requesting work");
+    }
+    const auto dest{DecodeDestination(*address)};
+    // Decoding a witness address does not imply that this chain enforces its spending rules.
+    const auto nonzero = [&dest]<typename T>(T zero) {
+        const auto* hash{std::get_if<T>(&dest)};
+        return hash && *hash != zero;
+    };
+    if (nonzero(PKHash{}) || nonzero(ScriptHash{}) ||
+        (witness_active && (nonzero(WitnessV0KeyHash{}) || nonzero(WitnessV0ScriptHash{})))) {
+        return GetScriptForDestination(dest);
+    }
+    throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid or unsupported -auxminingaddr for this network and height");
+}
+
+static UniValue CreateAuxWork(NodeContext& node)
+{
+    ChainstateManager& chainman{EnsureChainman(node)};
+    Mining& miner{EnsureMining(node)};
     if (!miner.isTestChain()) {
-        const CConnman& connman = EnsureConnman(node);
-        if (connman.GetNodeCount(ConnectionDirection::Both) == 0) {
+        if (EnsureConnman(node).GetNodeCount(ConnectionDirection::Both) == 0) {
             throw JSONRPCError(RPC_CLIENT_NOT_CONNECTED, CLIENT_NAME " is not connected!");
         }
         if (miner.isInitialBlockDownload()) {
@@ -1084,84 +1087,96 @@ static RPCHelpMan getauxblock()
         }
     }
 
-    static std::map<uint256, std::shared_ptr<CBlock>> map_new_block;
-    static uint256 prev_tip_hash;
-
-    const auto tip = CHECK_NONFATAL(miner.getTip());
-    if (!tip) {
-        throw JSONRPCError(RPC_CLIENT_NOT_CONNECTED, CLIENT_NAME " is not connected!");
+    LOCK(cs_main);
+    const CBlockIndex* tip{chainman.ActiveChain().Tip()};
+    const CScript script{AuxMiningScript(EnsureArgsman(node), DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_SEGWIT))};
+    if (tip->nHeight + 1 < chainman.GetConsensus().nAuxPowStartHeight) {
+        throw JSONRPCError(RPC_MISC_ERROR, "Merged mining is not active at the next block height");
     }
 
-    const Consensus::Params& consensus_params = chainman.GetParams().GetConsensus();
-
-    if (request.params.empty() || request.params[0].isNull()) {
-        if (tip->height < consensus_params.nAuxPowStartHeight - 1) {
-            throw JSONRPCError(RPC_MISC_ERROR, "Merged mining not enabled at current block height yet");
-        }
-
-        if (prev_tip_hash != tip->hash) {
-            map_new_block.clear();
-            prev_tip_hash = tip->hash;
-        }
-
-        std::unique_ptr<BlockTemplate> block_template = miner.createNewBlock();
+    if (!g_aux_work.empty() && g_aux_work.back()->hashPrevBlock != tip->GetBlockHash()) g_aux_work.clear();
+    // Keep older jobs usable across refreshes on the same tip, even if a block is delayed.
+    if (g_aux_work.empty() || GetTime() - g_aux_work.back()->GetBlockTime() >= 20) {
+        const std::unique_ptr<BlockTemplate> block_template{miner.createNewBlock({.coinbase_output_script = script})};
         CHECK_NONFATAL(block_template);
-        auto block = std::make_shared<CBlock>(block_template->getBlock());
-        block->SetAuxPow(new CAuxPow());
-        map_new_block[block->GetHash()] = block;
-
-        bool f_negative;
-        bool f_overflow;
-        const arith_uint256 hash_target = arith_uint256().SetCompact(block->nBits, &f_negative, &f_overflow);
-        if (hash_target == 0 || f_negative || f_overflow) {
-            throw JSONRPCError(RPC_INTERNAL_ERROR, "block has invalid difficulty bits");
-        }
-
-        UniValue result(UniValue::VOBJ);
-        result.pushKV("target", hash_target.GetHex());
-        result.pushKV("hash", block->GetHash().GetHex());
-        result.pushKV("chainid", block->GetChainID());
-        return result;
+        auto block{std::make_shared<CBlock>(block_template->getBlock())};
+        block->hashMerkleRoot = BlockMerkleRoot(*block);
+        // Mainnet rejects a merged-mined block without the Viacoin chain ID.
+        // The proof commits to the flagged child hash, but is supplied only at submission.
+        block->nVersion |= AuxPow::CHAIN_ID * AuxPow::BLOCK_VERSION_CHAIN_START | AuxPow::BLOCK_VERSION_AUXPOW;
+        g_aux_work.push_back(std::move(block));
+        if (g_aux_work.size() > 32) g_aux_work.pop_front();
     }
 
-    if (request.params.size() < 2 || request.params[1].isNull()) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "getauxblock requires both hash and auxpow when submitting work");
-    }
+    const CBlock& block{*g_aux_work.back()};
+    const uint256 target{ArithToUint256(arith_uint256{}.SetCompact(block.nBits))};
+    UniValue result{UniValue::VOBJ};
+    result.pushKV("target", HexStr(target));
+    result.pushKV("hash", block.GetHash().GetHex());
+    result.pushKV("chainid", block.GetChainID());
+    return result;
+}
 
-    const uint256 hash = ParseHashV(request.params[0], "hash");
-    auto it = map_new_block.find(hash);
-    if (it == map_new_block.end()) {
-        return UniValue{"stale-work"};
-    }
-
-    DataStream stream{ParseHexV(request.params[1], "auxpow")};
-    auto pow = std::make_unique<CAuxPow>();
-    stream >> *pow;
-
-    std::shared_ptr<CBlock> block = std::make_shared<CBlock>(*it->second);
-    block->SetAuxPow(pow.release());
-
+static UniValue SubmitAuxWork(NodeContext& node, const uint256& hash, const UniValue& proof)
+{
+    ChainstateManager& chainman{EnsureChainman(node)};
+    std::shared_ptr<CBlock> block;
     {
         LOCK(cs_main);
-        const CBlockIndex* pindex = chainman.m_blockman.LookupBlockIndex(block->hashPrevBlock);
-        if (pindex) {
-            chainman.UpdateUncommittedBlockStructures(*block, pindex);
-        }
+        const CBlockIndex* index{chainman.m_blockman.LookupBlockIndex(hash)};
+        if (index && index->IsValid(BLOCK_VALID_SCRIPTS)) return "duplicate";
+        const auto it{std::ranges::find_if(g_aux_work, [&](const auto& job) { return job->GetHash() == hash; })};
+        if (it == g_aux_work.end() || (*it)->hashPrevBlock != chainman.ActiveChain().Tip()->GetBlockHash()) return "stale-work";
+        block = std::make_shared<CBlock>(**it);
     }
 
+    const std::vector<unsigned char> data{ParseHexV(proof, "auxpow")};
+    SpanReader reader{data};
+    try {
+        block->auxpow = std::make_shared<CAuxPow>(deserialize, reader);
+    } catch (const std::ios_base::failure&) {
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "AuxPoW decode failed");
+    }
+    if (!reader.empty()) throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Trailing data after AuxPoW");
+
     bool new_block;
-    auto sc = std::make_shared<submitblock_StateCatcher>(block->GetHash());
+    auto sc = std::make_shared<submitblock_StateCatcher>(hash);
     CHECK_NONFATAL(chainman.m_options.signals)->RegisterSharedValidationInterface(sc);
-    const bool accepted = chainman.ProcessNewBlock(block, /*force_processing=*/true, /*min_pow_checked=*/false, /*new_block=*/&new_block);
+    const bool accepted{chainman.ProcessNewBlock(block, /*force_processing=*/true, /*min_pow_checked=*/true, /*new_block=*/&new_block)};
     CHECK_NONFATAL(chainman.m_options.signals)->UnregisterSharedValidationInterface(sc);
-    if (!new_block && accepted) {
-        return UniValue{"duplicate"};
-    }
-    if (!sc->found) {
-        return UniValue{"inconclusive"};
-    }
+    if (!new_block && accepted) return "duplicate";
+    if (!sc->found) return "inconclusive";
     return BIP22ValidationResult(sc->state);
-},
+}
+
+static RPCHelpMan getauxblock()
+{
+    return RPCHelpMan{
+        "getauxblock",
+        "Request merged-mining work paying -auxminingaddr or submit a proof for a previous job.\n"
+        "Use P2PKH, P2SH or an active witness v0 address controlled by the miner.\n",
+        {
+            {"hash", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "Child block hash"},
+            {"auxpow", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "Serialized auxiliary proof of work"},
+        },
+        {
+            RPCResult{"For a work request", RPCResult::Type::OBJ, "", "", {
+                {RPCResult::Type::STR_HEX, "target", "Little-endian target as in Viacoin 0.16"},
+                {RPCResult::Type::STR_HEX, "hash", "Child block hash"},
+                {RPCResult::Type::NUM, "chainid", "Merged-mining chain ID"},
+            }},
+            RPCResult{"For an accepted submission", RPCResult::Type::NONE, "", ""},
+            RPCResult{"Otherwise", RPCResult::Type::STR, "", "Rejection reason"},
+        },
+        RPCExamples{HelpExampleCli("getauxblock", "") + HelpExampleRpc("getauxblock", "\"hash\", \"auxpow\"")},
+        [](const RPCHelpMan&, const JSONRPCRequest& request) -> UniValue {
+            auto& node{EnsureAnyNodeContext(request.context)};
+            if (request.params.empty()) return CreateAuxWork(node);
+            if (request.params.size() != 2 || request.params[0].isNull() || request.params[1].isNull()) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "Supply both hash and auxpow to submit work");
+            }
+            return SubmitAuxWork(node, ParseHashV(request.params[0], "hash"), request.params[1]);
+        },
     };
 }
 
