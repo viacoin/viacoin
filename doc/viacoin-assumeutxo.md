@@ -25,10 +25,10 @@ directory used by Viacoin Core 0.16 (the old default `~/.viacoin`,
 `~/Library/Application Support/Viacoin` or `%APPDATA%\Viacoin`). Pass the
 same `-datadir` to every `viacoind`, `viacoin-qt` and `viacoin-cli` command.
 
-1. Start Viacoin Core 30.2.2 with its own data directory.
+1. Start Viacoin Core 30.2.3 with its own data directory.
 2. Download [viacoin-utxo-snapshot-13644731.dat](https://github.com/viacoin/viacoin/releases/download/v30.2.0/viacoin-utxo-snapshot-13644731.dat)
    from the [30.2.0 release](https://github.com/viacoin/viacoin/releases/tag/v30.2.0).
-   30.2.2 still uses this snapshot because its UTXO set hash is in
+   30.2.3 still uses this snapshot because its UTXO set hash is in
    `src/kernel/chainparams.cpp`.
 3. Use the command for your platform below to compare the file's SHA256 with
    the entry for that filename in the release's signed

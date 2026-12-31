@@ -1,4 +1,4 @@
-# Recover Viacoin private keys in Viacoin Core 30.2.2
+# Recover Viacoin private keys in Viacoin Core 30.2.3
 
 If you have a working 0.16 wallet, follow the [migration guide](viacoin-migration.md).
 A normal upgrade leaves your `wallet.dat` backup, the original wallet in the renamed folder and an automatic `.legacy.bak` file.
@@ -14,7 +14,7 @@ Use a trusted computer. Turn off screen sharing, clipboard history and clipboard
 
 - **Text exports** contain plain-text private keys even if the wallet was encrypted. Keep them offline on encrypted storage.
   Never save them in a cloud folder or email them.
-- **The 30.2.2 console** doesn't hide keys in `getdescriptorinfo` or `importdescriptors`.
+- **The 30.2.3 console** doesn't hide keys in `getdescriptorinfo` or `importdescriptors`.
   They can stay visible in the transcript and command history until you quit Viacoin Core.
   Clearing the screen leaves the history in place. Never share console screenshots or error messages containing keys.
 - **Passphrases** are visible as you type. In the double-quoted examples below, replace the placeholder with your passphrase.
@@ -23,7 +23,7 @@ Use a trusted computer. Turn off screen sharing, clipboard history and clipboard
 ## Choose a recovery method
 
 - **Individual private keys** — Follow [A](#a-recover-a-private-key) for each key, including any you imported into 0.16.
-- **A 0.16 text export** — Viacoin Core 30.2.2 can't load the whole file. Open it offline in a local text editor.
+- **A 0.16 text export** — Viacoin Core 30.2.3 can't load the whole file. Open it offline in a local text editor.
   If you see `# extended private masterkey:`, [B](#b-recover-the-016-master-key-advanced) can recover many keys at once.
   Otherwise use A.
 - **Recovery words** — Go to [C](#c-recover-words-from-another-wallet). Don't type the words into the console.
@@ -58,7 +58,7 @@ Stop if several wallets are open because the 0.16 console always uses the first 
 
 ## A. Recover a private key
 
-1. Wait for 30.2.2 to download the full blockchain without pruning, as in [step 4 of the migration guide](viacoin-migration.md#4-download-the-blockchain).
+1. Wait for 30.2.3 to download the full blockchain without pruning, as in [step 4 of the migration guide](viacoin-migration.md#4-download-the-blockchain).
    Disconnect the computer from the internet while you handle keys.
    Choose **File → Create Wallet…** and enter a new name such as `Recovery`.
    Leave **External signer** and **Disable Private Keys** unchecked. Select **Encrypt Wallet** and **Make Blank Wallet**.
@@ -123,7 +123,7 @@ Use A for those individual keys. If you see `inactivehdmaster=1`, don't assume t
 
 ## C. Recover words from another wallet
 
-Viacoin Core 30.2.2 can't restore a seed phrase directly. First identify the wallet that gave you the words.
+Viacoin Core 30.2.3 can't restore a seed phrase directly. First identify the wallet that gave you the words.
 Electrum and BIP39 phrases can look alike but work differently.
 
 - **If you still have the original wallet**, use its verified recovery procedure offline where possible. Supply the original optional seed passphrase if you used one.
